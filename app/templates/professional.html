@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ pro.name }} · {{ config.APP_NAME }}{% endblock %}
+{% block content %}
+{% if pro.status != 'approved' %}
+<p class="notice">Preview: this profile is {{ pro.status }} and is not visible to customers.</p>
+{% endif %}
+<section class="card profile">
+  <div class="pro-head">
+    <span class="avatar avatar-large" aria-hidden="true">{{ pro.name | initials }}</span>
+    <div>
+      <h1>{{ pro.name }}</h1>
+      <p class="muted">{{ pro.title }}{% if pro.country %} · {{ pro.country }}{% endif %}</p>
+    </div>
+  </div>
+  <p class="tags">
+    {% for item in pro.languages | tags %}<span class="tag tag-language">{{ item }}</span>{% endfor %}
+    {% for item in pro.specialties | tags %}<span class="tag">{{ item }}</span>{% endfor %}
+  </p>
+  <p class="bio">{{ pro.bio }}</p>
+  <p><strong>{{ pro.price_cents | money }}</strong> per {{ pro.session_minutes }}-minute session, by private video or chat.</p>
+</section>
+
+<section>
+  <h2>Choose a time</h2>
+  <p class="muted">Times are shown in your time zone ({{ tzname }}). Choosing a time takes you to payment; the time is held for {{ config.HOLD_MINUTES }} minutes.</p>
+  {% if days %}
+  <form method="post" action="/professionals/{{ pro.user_id }}/book">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for label, slots in days.items() %}
+    <h3 class="day">{{ label }}</h3>
+    <div class="slots">
+      {% for value, text in slots %}<button class="slot" name="start" value="{{ value }}">{{ text }}</button>{% endfor %}
+    </div>
+    {% endfor %}
+  </form>
+  {% else %}
+  <p class="muted">No times are open in the next {{ config.BOOKING_DAYS_AHEAD }} days.</p>
+  {% endif %}
+</section>
+{% endblock %}

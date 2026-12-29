@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Appointments · {{ config.APP_NAME }}{% endblock %}
+{% block content %}
+<h1>Welcome, {{ pro.name }}</h1>
+{% if pro.status == 'pending' %}
+<p class="notice">Your profile is waiting for review. Customers can book you once an administrator approves it.</p>
+{% elif pro.status == 'suspended' %}
+<p class="error">Your profile is suspended and is not visible to customers. Please contact the administrator.</p>
+{% endif %}
+{% if not has_hours %}
+<p class="notice">You have not set any working hours yet, so customers cannot book you. <a href="/pro/availability">Set your hours</a></p>
+{% endif %}
+<div class="stats">
+  <div class="card stat"><span>Awaiting payout</span><strong>{{ totals.owed | money }}</strong></div>
+  <div class="card stat"><span>Paid out</span><strong>{{ totals.paid_out | money }}</strong></div>
+  <div class="card stat"><span>Upcoming sessions</span><strong>{{ upcoming | length }}</strong></div>
+</div>
+<h2>Upcoming</h2>
+{% with items = upcoming, viewer = 'pro', empty = 'No upcoming sessions.' %}{% include "_appointments.html" %}{% endwith %}
+<h2>Past</h2>
+{% with items = past, viewer = 'pro', empty = 'Nothing here yet.' %}{% include "_appointments.html" %}{% endwith %}
+{% endblock %}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ config.APP_NAME }}{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+{% block head %}{% endblock %}
+</head>
+<body{% if redraw_for_zone %} data-times="1"{% endif %}>
+<header class="topbar">
+  <div class="container bar">
+    <a class="brand" href="/">{{ config.APP_NAME }}</a>
+    <nav class="nav" aria-label="Main">
+      {% if not user %}
+        <a href="/professionals">Find a professional</a>
+        <a href="/login">Log in</a>
+        <a class="btn btn-small" href="/register">Sign up</a>
+      {% else %}
+        {% if user.role == 'customer' %}
+          <a href="/professionals">Find a professional</a>
+          <a href="/appointments">My sessions</a>
+        {% elif user.role == 'pro' %}
+          <a href="/pro">Appointments</a>
+          <a href="/pro/availability">Hours</a>
+          <a href="/pro/profile">Profile</a>
+          <a href="/pro/earnings">Earnings</a>
+        {% else %}
+          <a href="/admin">Admin</a>
+          <a href="/professionals">Site</a>
+        {% endif %}
+        <form method="post" action="/logout" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="link" title="Logged in as {{ user.name }}">Log out</button>
+        </form>
+      {% endif %}
+    </nav>
+  </div>
+</header>
+<main class="container">
+  {% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="container footer">
+  {% if config.DEMO_MODE %}<p>Demo mode: payments are simulated and no card is charged. The people shown are fictional.</p>{% endif %}
+  <p>{{ config.APP_NAME }} · Times are shown in your time zone ({{ tzname }}).</p>
+</footer>
+</body>
+</html>

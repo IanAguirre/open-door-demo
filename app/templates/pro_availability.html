@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Working hours · {{ config.APP_NAME }}{% endblock %}
+{% block content %}
+<section class="narrow wide">
+  <h1>Working hours</h1>
+  <p class="muted">Tick the days you work and set the hours, in your own time zone ({{ pro.timezone }}). Customers are offered {{ pro.session_minutes }}-minute sessions inside these hours, converted to their time zone.</p>
+  <form method="post" action="/pro/availability" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <table class="hours">
+      <thead><tr><th>Day</th><th>From</th><th>To</th></tr></thead>
+      <tbody>
+        {% for day in days %}
+        <tr>
+          <td><label class="choice"><input type="checkbox" name="on_{{ day.number }}" value="1" {{ 'checked' if day.on }}> {{ day.label }}</label></td>
+          <td><input type="time" name="start_{{ day.number }}" value="{{ day.start }}" aria-label="{{ day.label }} from"></td>
+          <td><input type="time" name="end_{{ day.number }}" value="{{ day.end }}" aria-label="{{ day.label }} to"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <button class="btn">Save hours</button>
+  </form>
+</section>
+{% endblock %}

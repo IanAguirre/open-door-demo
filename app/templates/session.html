@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Session · {{ config.APP_NAME }}{% endblock %}
+{% block head %}<script src="/static/session.js" defer></script>{% endblock %}
+{% block content %}
+<h1 class="room-title">Session with {{ other_name }}</h1>
+<p class="muted">{{ dt(appt.start_utc) }} – {{ tm(appt.end_utc) }}</p>
+<section id="room" class="room" data-events="/session/{{ appt.id }}/events" data-csrf="{{ csrf }}" data-last="{{ last_id }}" data-offerer="{{ '1' if is_pro else '0' }}" data-ice="{{ ice }}" data-other="{{ other_name }}">
+  <div class="stage">
+    <video id="remote" autoplay playsinline></video>
+    <video id="local" autoplay playsinline muted></video>
+    <p id="call-status" class="call-status" role="status">Starting your camera…</p>
+    <div class="controls">
+      <button type="button" id="mic" class="btn btn-light" disabled>Mute</button>
+      <button type="button" id="cam" class="btn btn-light" disabled>Camera off</button>
+      <a class="btn btn-danger" href="/dashboard">Leave</a>
+    </div>
+  </div>
+  <aside class="chat">
+    <h2>Chat</h2>
+    <div id="messages" class="messages" aria-live="polite">
+      {% for m in chat %}
+      <p class="msg {{ 'mine' if m.sender_id == user.id else 'theirs' }}"><span>{{ m.body }}</span><time>{{ tm(m.created_at) }}</time></p>
+      {% endfor %}
+    </div>
+    <form id="chat-form" class="chat-form">
+      <input id="chat-text" maxlength="2000" autocomplete="off" placeholder="Write a message" aria-label="Message">
+      <button class="btn">Send</button>
+    </form>
+  </aside>
+</section>
+{% endblock %}

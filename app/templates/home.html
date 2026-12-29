@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>{{ config.TAGLINE }}</h1>
+  <p>Book a private video session with a reviewed professional, pay online, and meet from any phone or computer. There is nothing to install.</p>
+  <p class="hero-actions">
+    <a class="btn btn-large" href="/professionals">Find a professional</a>
+    <a class="btn btn-large btn-quiet" href="/register?role=pro">I am a professional</a>
+  </p>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><strong>Choose</strong> a professional by language and specialty.</li>
+    <li><strong>Pick a time</strong> that suits you, shown in your own time zone.</li>
+    <li><strong>Pay</strong> to confirm the appointment.</li>
+    <li><strong>Meet</strong> by private video or chat, right here in your browser.</li>
+  </ol>
+</section>
+
+{% if pros %}
+<section>
+  <h2>Meet some of our professionals</h2>
+  <div class="grid">
+    {% for pro in pros %}{% include "_pro_card.html" %}{% endfor %}
+  </div>
+  <p><a href="/professionals">See everyone</a></p>
+</section>
+{% endif %}
+{% endblock %}

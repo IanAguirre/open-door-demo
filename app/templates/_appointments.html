@@ -1,0 +1,25 @@
+{% for a in items %}
+<article class="card appt">
+  <div>
+    <h3>{{ a.pro_name if viewer == 'customer' else a.customer_name }}</h3>
+    <p>{{ dt(a.start_utc) }} – {{ tm(a.end_utc) }}</p>
+    <p class="muted">
+      <span class="status status-{{ a.status }}">{{ status_labels[a.status] }}</span>
+      · {{ a.price_cents | money }}{% if a.payment_status == 'refunded' %} (refunded){% endif %}
+      {% if a.status == 'cancelled' and a.cancel_reason %} · {{ a.cancel_reason }}{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    {% if can_join(a) %}<a class="btn" href="/session/{{ a.id }}">Join session</a>{% endif %}
+    {% if a.status == 'pending_payment' and viewer == 'customer' %}<a class="btn" href="/checkout/{{ a.id }}">Complete payment</a>{% endif %}
+    {% if can_cancel(a) %}
+    <form method="post" action="/appointments/{{ a.id }}/cancel">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-quiet">Cancel</button>
+    </form>
+    {% endif %}
+  </div>
+</article>
+{% else %}
+<p class="muted">{{ empty }}</p>
+{% endfor %}

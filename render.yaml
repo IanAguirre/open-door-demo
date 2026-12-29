@@ -1,0 +1,22 @@
+# Settings for running the demo on Render (render.com). Steps are in README.md.
+services:
+  - type: web
+    name: open-door-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python run.py
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: APP_HOST
+        value: 0.0.0.0
+      - key: COOKIE_SECURE
+        value: "1"
+      # Lets two browsers on different networks find each other for the video call.
+      - key: ICE_SERVERS
+        value: '[{"urls": "stun:stun.l.google.com:19302"}]'
+      # Render asks you for this when you set the service up.
+      - key: DEMO_PASSWORD
+        sync: false

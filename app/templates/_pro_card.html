@@ -1,0 +1,17 @@
+<article class="card pro-card">
+  <div class="pro-head">
+    <span class="avatar" aria-hidden="true">{{ pro.name | initials }}</span>
+    <div>
+      <h3><a href="/professionals/{{ pro.user_id }}">{{ pro.name }}</a></h3>
+      <p class="muted">{{ pro.title }}{% if pro.country %} · {{ pro.country }}{% endif %}</p>
+    </div>
+  </div>
+  <p class="tags">
+    {% for item in pro.languages | tags %}<span class="tag tag-language">{{ item }}</span>{% endfor %}
+    {% for item in pro.specialties | tags %}<span class="tag">{{ item }}</span>{% endfor %}
+  </p>
+  <p class="pro-foot">
+    <span><strong>{{ pro.price_cents | money }}</strong> · {{ pro.session_minutes }} min</span>
+    <a class="btn btn-small" href="/professionals/{{ pro.user_id }}">See times</a>
+  </p>
+</article>
