@@ -66,7 +66,16 @@ code { background: var(--soft); padding: 0.1rem 0.3rem; border-radius: 4px; }
 .day { margin: 1.1rem 0 0.4rem; }
 .slots { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .slot { border: 1px solid var(--brand); background: #fff; color: var(--brand-dark); border-radius: 8px; padding: 0.45rem 0.9rem; font: inherit; font-weight: 600; cursor: pointer; }
-.slot:hover { background: var(--brand); color: #fff; }
+.slot:hover, .slot.chosen { background: var(--brand); color: #fff; }
+a.slot { display: inline-block; text-decoration: none; }
+.prices { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+.package { display: flex; flex-direction: column; gap: 0.3rem; }
+.package strong { font-size: 1.4rem; }
+.package .btn { margin-top: 0.5rem; text-align: center; }
+.document { max-width: 720px; margin: 0 auto; }
+.document li { margin-bottom: 0.4rem; }
+.document .summary dd { overflow-wrap: anywhere; }
 
 .narrow { max-width: 460px; margin: 0 auto; }
 .narrow.wide { max-width: 640px; }
