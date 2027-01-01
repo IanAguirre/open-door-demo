@@ -25,8 +25,8 @@ Demo logins, both with the password `demo1234`:
 | Therapist | `pro@example.com`      |
 
 The therapist profile comes from her published university profile and the prices from her rates
-sheet. Her working hours are a placeholder and the sample client is fictional; all of these are
-set in [app/seed.py](app/seed.py). To start again
+sheet; the sample client is fictional. All of these are set in [app/seed.py](app/seed.py). No
+hours are open at the start: clients cannot book until she marks some on her calendar. To start again
 with fresh sample data, stop the site and delete the `data` folder.
 
 ## What it does
@@ -44,8 +44,10 @@ with fresh sample data, stop the site and delete the `data` folder.
   back into the package. After that the client cannot cancel, which is the 100% late fee.
 
 **The therapist**
-- Edits her profile, the price of each session length and package, her time zone and video link.
-- Sets weekly working hours. Open times are worked out from these.
+- Edits her profile, the price of each session length and package, and her time zone.
+- Marks the half-hours she is open on a calendar of real dates, one week at a time. Nothing is
+  open until she marks it, and nothing repeats; a button copies the week before into a week.
+- Connects her Google account once, so that each session gets its own Google Meet.
 - Sees upcoming and past appointments, opens session pages, cancels and refunds.
 - Opens each client's signed consent form, with their emergency contact and safety details.
 - Sees income: single sessions, packages sold with sessions still to use, and refunds.
@@ -63,16 +65,31 @@ are arranged by the therapist outside the site.
 
 ## How video works
 
-Video sessions take place in the therapist's own room on a video meeting service. She pastes
-that room's link into her profile. Only clients with a paid session see it, on their session
-page, from 10 minutes before the start (in demo mode, at any time before the session ends).
+Each session gets its own Google Meet, created on the therapist's Google account the first time
+that session's page is opened. Both people see a **Join video call** button for that meeting.
+The client does not need a Google account: they ask to join, and the therapist lets them in.
+
+Two things have to be done once before this works:
+
+1. **Register the site with Google.** In Google's developer console (console.cloud.google.com),
+   create a project, enable the **Google Meet REST API**, set up the consent screen with the
+   scope `.../auth/meetings.space.created`, and create an **OAuth client ID** of type "Web
+   application" whose authorised redirect address is the site's address followed by
+   `/pro/google/callback`. Put the client ID and secret in the host's settings as
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Publish the consent screen ("In production"),
+   otherwise Google ends each approval after seven days.
+2. **The therapist approves it.** On her profile page she presses **Connect Google Meet**, signs
+   in to Google and allows the site to create meetings for her. The permission covers only
+   meetings this site creates. Her approval is kept in the site's database.
+
+Until both are done, or whenever Google cannot be reached, a session uses the **fallback video
+link** from her profile, if she has entered one. Only clients with a booked session see either
+link, on their session page, from 10 minutes before the start (in demo mode, at any time before
+the session ends).
 
 The site itself carries no video. A built-in video call was tried first and removed, because it
 could not connect two devices reliably without a relay service. The code for it is in the first
-version on GitHub if it is wanted later; it would also need a relay (a "TURN" service).
-
-Choose a meeting service that has a waiting room, so the therapist lets each client in herself
-and a link kept by a former client is of no use on its own.
+version on GitHub if it is wanted later.
 
 ## Put the demo online (Render)
 
@@ -83,8 +100,9 @@ and a link kept by a former client is of no use on its own.
 2. In Render, press **New**, then **Blueprint**, and choose the repository. If Render cannot see
    it, make the repository public and paste its address instead.
 3. Render asks for `DEMO_PASSWORD` (the password for the two demo logins, kept off the login
-   page), `MEETING_URL` (the therapist's video meeting link) and `CONTACT_EMAIL` (the practice's
-   address shown on the consent form). The last two may be left empty.
+   page), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (see "How video works"), `MEETING_URL`
+   (the fallback video link) and `CONTACT_EMAIL` (the practice's address shown on the consent
+   form). All but the first may be left empty.
 4. Press **Deploy Blueprint**. Render shows the address, ending in `.onrender.com`.
 
 To publish a later version, upload the changed files to GitHub, then press **Manual Deploy** on
@@ -93,8 +111,9 @@ the Render service page.
 **What to expect on the free plan**
 
 - The site sleeps after 15 minutes without visitors. The next visit takes about a minute.
-- All data is wiped whenever it sleeps or restarts, and the sample data is rebuilt. Profile
-  changes made on the site are lost then; lasting ones go in [app/seed.py](app/seed.py).
+- All data is wiped whenever it sleeps or restarts, and the sample data is rebuilt. Everything
+  entered on the site is lost then, including the hours marked on the calendar and the
+  therapist's Google approval, which she has to give again.
 - Anyone who has the address can sign up. The site asks search engines not to list it.
 
 ## What is simulated, and what a real launch needs
@@ -108,7 +127,7 @@ This is a working demo, not a finished service.
 - **The therapist's account comes from the sample data.** A real launch needs a proper way to
   create it and to reset passwords.
 - **No emails.** There are no confirmation or reminder emails.
-- **Consent forms and chat messages are stored as plain text** in the database file. The consent
+- **Consent forms, chat messages and the Google approval are stored as plain text** in the database file. The consent
   form holds personal and safety details, so on the demo only made-up details should be entered.
 - **Privacy and professional rules.** Therapy involves health information. Before real clients
   use it, it has to meet the privacy law and professional rules that apply to the therapist and
@@ -133,7 +152,9 @@ packages are for, how far ahead people can book, the cancellation window, and th
 | [app/scheduling.py](app/scheduling.py) | Open times, bookings, appointment status |
 | [app/payments.py](app/payments.py) | Payment, packages, refund and income |
 | [app/consent.py](app/consent.py) | The consent form's fields, checks and signed copies |
+| [app/google_meet.py](app/google_meet.py) | The Google approval, and creating a Meet for a session |
 | [app/views/](app/views) | The public page, the client's and therapist's pages, the session page |
 | [app/templates/consent.html](app/templates/consent.html) | The wording of the consent form |
 | [app/static/session.js](app/static/session.js) | Chat on the session page |
+| [app/static/calendar.js](app/static/calendar.js) | Press-and-drag marking on the therapist's calendar |
 | [app/seed.py](app/seed.py) | Starting data |
