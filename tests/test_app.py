@@ -225,6 +225,14 @@ class SchedulingTests(AppTestCase):
             scheduling.book_slot(self.conn, customer, 40, iso(now + timedelta(hours=5)), now)
 
 
+class MoneyTests(unittest.TestCase):
+    def test_prices_show_cents_only_when_they_have_any(self):
+        self.assertEqual([money(123100), money(12750), money(0)], ["$1,231", "$127.50", "$0"])
+        # 1,231 for 6 sessions is 205.17 each and 2,312 for 12 is 192.67: shown to the nearest whole dollar.
+        self.assertEqual(payments.per_session({"price_cents": 123100, "sessions": 6}), 20500)
+        self.assertEqual(payments.per_session({"price_cents": 231200, "sessions": 12}), 19300)
+
+
 class WebTests(AppTestCase):
     def test_a_form_without_the_right_token_is_rejected(self):
         client = Client(self.app)
@@ -248,7 +256,7 @@ class WebTests(AppTestCase):
         self.assertEqual(client.post("/consent", {**SIGNED, "next": "/?minutes=60"}).location, "/?minutes=60")
         page = client.get("/consent").text
         self.assertIn("Signed by Ana Test", page)
-        self.assertIn("60 minutes at $50.00 per session", page)
+        self.assertIn("60 minutes at $50 per session", page)
         self.book_and_pay(client)
 
     def test_book_pay_then_cancel_for_a_refund(self):
@@ -282,6 +290,7 @@ class WebTests(AppTestCase):
         client, therapist = self.login("ana@test.org"), self.login("pro@test.org")
         ana = self.conn.execute("SELECT id FROM users WHERE email = 'ana@test.org'").fetchone()["id"]
         self.assertEqual(client.get("/packages/6").status, 404)
+        self.assertIn("About $231 per session", client.get("/").text)
         self.assertEqual(client.post("/packages/3/pay").status, 303)
         self.assertEqual(scheduling.sessions_left(self.conn, ana), 3)
 
