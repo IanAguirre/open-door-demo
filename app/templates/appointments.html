@@ -2,6 +2,9 @@
 {% block title %}My sessions · {{ config.APP_NAME }}{% endblock %}
 {% block content %}
 <h1>My sessions</h1>
+{% if sessions_left %}
+<p class="flash">Package sessions left: <strong>{{ sessions_left }}</strong>. {{ config.PACKAGE_MINUTES }}-minute sessions you book are taken from your package.</p>
+{% endif %}
 <h2>Upcoming</h2>
 {% with items = upcoming, viewer = 'customer', empty = 'You have no upcoming sessions.' %}{% include "_appointments.html" %}{% endwith %}
 <p><a class="btn btn-quiet" href="/">Book a session</a></p>

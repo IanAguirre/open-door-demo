@@ -20,6 +20,7 @@
         {% if user.role == 'customer' %}
           <a href="/">Book a session</a>
           <a href="/appointments">My sessions</a>
+          <a href="/consent">Consent form</a>
         {% else %}
           <a href="/pro">Appointments</a>
           <a href="/pro/availability">Hours</a>
@@ -39,7 +40,7 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="container footer">
-  {% if config.DEMO_MODE %}<p>Demo mode: payments are simulated and no card is charged. Prices and hours are examples.</p>{% endif %}
+  {% if config.DEMO_MODE %}<p>Demo mode: payments are simulated and no card is charged.</p>{% endif %}
   <p>{{ config.APP_NAME }} · Times are shown in your time zone ({{ tzname }}).</p>
 </footer>
 </body>

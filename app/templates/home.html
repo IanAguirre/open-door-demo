@@ -5,7 +5,7 @@
   <p>Choose a time, pay online to confirm it, and meet by video from any phone or computer.</p>
 </section>
 
-{% if not pro %}
+{% if not pro or not types %}
 <p class="notice">Bookings are not open yet. Please check back soon.</p>
 {% else %}
 <section class="card profile">
@@ -21,15 +21,48 @@
     {% for item in pro.specialties | tags %}<span class="tag">{{ item }}</span>{% endfor %}
   </p>
   <p class="bio">{{ pro.bio }}</p>
-  <p><strong>{{ pro.price_cents | money }}</strong> per {{ pro.session_minutes }}-minute video session.</p>
+  <ul class="prices">
+    {% for t in types %}<li><strong>{{ t.price_cents | money }}</strong> for a {{ t.minutes }}-minute video session</li>{% endfor %}
+  </ul>
 </section>
 
+{% if needs_consent %}
+<p class="notice">Before your first booking, please complete the <a href="/consent">online therapy consent form</a>.</p>
+{% endif %}
+
+{% if packages %}
+<section id="packages">
+  <h2>Packages</h2>
+  <p class="muted">Pay for several {{ config.PACKAGE_MINUTES }}-minute sessions in advance at a lower price per session, then book them whenever suits you. Packages do not expire.</p>
+  <div class="grid">
+    {% for p in packages %}
+    <article class="card package">
+      <h3>{{ p.sessions }} sessions</h3>
+      <strong>{{ p.price_cents | money }}</strong>
+      <span class="muted">{{ (p.price_cents // p.sessions) | money }} per session</span>
+      <a class="btn" href="/packages/{{ p.sessions }}">Buy</a>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <section id="times">
-  <h2>Choose a time</h2>
-  <p class="muted">Times are shown in your time zone ({{ tzname }}). Choosing a time takes you to payment; the time is held for {{ config.HOLD_MINUTES }} minutes.</p>
+  <h2>Book a session</h2>
+  {% if sessions_left %}
+  <p class="flash">You have <strong>{{ sessions_left }}</strong> package session{{ 's' if sessions_left != 1 }} left. {{ config.PACKAGE_MINUTES }}-minute sessions you book are taken from your package, with nothing more to pay.</p>
+  {% endif %}
+  {% if types | length > 1 %}
+  <p class="slots">
+    {% for t in types %}<a class="slot{{ ' chosen' if t.minutes == minutes }}" href="/?minutes={{ t.minutes }}#times"{% if t.minutes == minutes %} aria-current="true"{% endif %}>{{ t.minutes }} minutes · {{ t.price_cents | money }}</a>{% endfor %}
+  </p>
+  {% endif %}
+  <p class="muted">Times for a {{ minutes }}-minute session, shown in your time zone ({{ tzname }}).
+    {% if sessions_left and minutes == config.PACKAGE_MINUTES %}Choosing a time books it from your package.{% else %}Choosing a time takes you to payment; the time is held for {{ config.HOLD_MINUTES }} minutes.{% endif %}</p>
   {% if days %}
   <form method="post" action="/book">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="minutes" value="{{ minutes }}">
     {% for label, slots in days.items() %}
     <h3 class="day">{{ label }}</h3>
     <div class="slots">
@@ -41,5 +74,6 @@
   <p class="muted">No times are open in the next {{ config.BOOKING_DAYS_AHEAD }} days.</p>
   {% endif %}
 </section>
+
 {% endif %}
 {% endblock %}

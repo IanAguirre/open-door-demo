@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Consent form · {{ config.APP_NAME }}{% endblock %}
+{% block content %}
+<article class="document">
+  <h1>Online Therapy Consent Form</h1>
+  <dl class="summary card">
+    <dt>Practice</dt><dd>{{ config.APP_NAME }}</dd>
+    <dt>Psychologist</dt><dd>{{ pro.name }}{% if pro.title %} ({{ pro.title }}){% endif %}</dd>
+    {% if config.CONTACT_EMAIL %}<dt>Contact</dt><dd>{{ config.CONTACT_EMAIL }}</dd>{% endif %}
+  </dl>
+
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if not editing %}
+  <p class="flash">Signed by {{ signed.signature }} as {{ signing_as[signed.signing_as] | lower }} on {{ dt(signed.signed_at) }}.
+    {% if not for_therapist %}<a href="/consent?edit=1">Update my details</a>{% endif %}</p>
+  {% elif config.DEMO_MODE %}
+  <p class="notice">This is a demo site. Please enter made-up details only: it is not secure storage, and its data is wiped regularly.</p>
+  {% endif %}
+
+  {% if editing %}<form method="post" action="/consent" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+  <h2>1. Your Details &amp; Safety Info</h2>
+  {% if editing %}
+  {% for name, label, limit in consent_fields %}
+  <label>{{ label }}
+    <input name="{{ name }}" value="{{ values[name] }}" maxlength="{{ limit }}" required
+      type="{{ {'date_of_birth': 'date', 'email': 'email', 'phone': 'tel'}.get(name, 'text') }}"></label>
+  {% endfor %}
+  {% else %}
+  <dl class="summary card">
+    {% for name, label, limit in consent_fields %}<dt>{{ label }}</dt><dd>{{ values[name] }}</dd>{% endfor %}
+  </dl>
+  {% endif %}
+
+  <h2>2. What to Expect</h2>
+  <ul>
+    <li><strong>How it works:</strong> Sessions take place live over a secure video platform. You will need a working device, camera, microphone, and reliable internet.</li>
+    <li><strong>Your space:</strong> Please join from a quiet, private room where no one can hear or see your screen. Let me know right away if your location or privacy changes.</li>
+    <li><strong>If the call drops:</strong> We will both try reconnecting on the video platform. If we can’t reconnect within 10 minutes, I will send you another link to finish the session or reschedule.</li>
+    <li><strong>No recording:</strong> Neither of us may record, screenshot, or use AI note-taking tools during sessions without written permission first.</li>
+    <li><strong>Voluntary care:</strong> Therapy is voluntary. You can ask questions or stop at any time. If online therapy stops being the right fit (for example, if you need in-person or urgent care), I will discuss referrals with you.</li>
+  </ul>
+
+  <h2>3. Confidentiality &amp; Privacy</h2>
+  <p>Everything you share is confidential. By law, I may only break confidentiality if:</p>
+  <ul>
+    <li>There is a serious, immediate risk of harm to you or someone else.</li>
+    <li>A child or vulnerable adult is suspected of being abused or neglected.</li>
+    <li>A court orders me to share records.</li>
+  </ul>
+  <p>You can contact {{ config.CONTACT_EMAIL or 'me' }} with any questions or requests regarding your personal information.</p>
+
+  <h2>4. Emergencies &amp; Messages</h2>
+  <ul>
+    <li>Email{% if config.CONTACT_EMAIL %} ({{ config.CONTACT_EMAIL }}){% endif %} and messages are for scheduling and admin only, not therapy or urgent help. Messages are checked during practice hours only.</li>
+    <li>If you have a mental health emergency between sessions, contact your emergency contact, go to your nearest emergency room, or call your local emergency/crisis line.</li>
+  </ul>
+
+  <h2>5. Fees &amp; Cancellations</h2>
+  <ul>
+    <li><strong>Sessions:</strong> {{ fees }}</li>
+    <li><strong>Cancellations:</strong> Please give at least {{ config.CANCEL_HOURS }} hours’ notice to cancel or reschedule. Late cancellations or missed sessions are billed at 100% of the session fee. A session booked from a package then counts as used.</li>
+  </ul>
+
+  <h2>6. Agreement &amp; Signature</h2>
+  <p>By signing below, I confirm that I have read and understood this form, had a chance to ask questions, and agree to start online therapy under these terms.</p>
+  {% if editing %}
+  <div role="radiogroup" aria-label="Signing as">
+    <strong>Signing as:</strong>
+    {% for value, label in signing_as.items() %}
+    <label class="choice"><input type="radio" name="signing_as" value="{{ value }}" {{ 'checked' if values['signing_as'] == value }} required> {{ label }}</label>
+    {% endfor %}
+  </div>
+  <label>Type your full name as your signature
+    <input name="signature" value="{{ values['signature'] }}" maxlength="120" autocomplete="name" required>
+    <small>The date and time are recorded when you sign.</small></label>
+  <button class="btn btn-large">Sign the consent form</button>
+  </form>
+  {% else %}
+  <dl class="summary card">
+    <dt>Signing as</dt><dd>{{ signing_as[signed.signing_as] }}</dd>
+    <dt>Signature</dt><dd>{{ signed.signature }}</dd>
+    <dt>Date</dt><dd>{{ dt(signed.signed_at) }}</dd>
+  </dl>
+  {% endif %}
+</article>
+{% endblock %}

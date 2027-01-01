@@ -15,21 +15,31 @@
     <label>Specialties <input name="specialties" value="{{ pro.specialties }}" placeholder="e.g. Anxiety, Trauma">
       <small>Separate with commas.</small></label>
     <label>Country <input name="country" value="{{ pro.country }}" maxlength="60"></label>
+
+    <h2>Session prices ({{ config.CURRENCY }})</h2>
+    <p class="muted">Give a price for each session length you offer. Leave the others empty.</p>
     <div class="row">
-      <label>Price per session ({{ config.CURRENCY }})
-        <input name="price" inputmode="decimal" value="{{ '%.2f' | format(pro.price_cents / 100) }}" required></label>
-      <label>Session length
-        <select name="session_minutes">
-          {% for length in lengths %}<option value="{{ length }}" {{ 'selected' if length == pro.session_minutes }}>{{ length }} minutes</option>{% endfor %}
-        </select></label>
+      {% for m in lengths %}
+      <label>{{ m }} minutes <input name="price_{{ m }}" inputmode="decimal" value="{{ '%.2f' | format(prices[m] / 100) if m in prices }}"></label>
+      {% endfor %}
     </div>
+
+    <h2>Package prices ({{ config.CURRENCY }})</h2>
+    <p class="muted">Packages of prepaid {{ config.PACKAGE_MINUTES }}-minute sessions. Give the price of the whole package, or leave it empty to not offer that one.</p>
+    <div class="row">
+      {% for n in sizes %}
+      <label>{{ n }} sessions <input name="package_{{ n }}" inputmode="decimal" value="{{ '%.2f' | format(package_prices[n] / 100) if n in package_prices }}"></label>
+      {% endfor %}
+    </div>
+
+    <h2>Sessions</h2>
     <label>Your time zone
       <select name="timezone">
         {% for zone in timezones %}<option {{ 'selected' if zone == pro.timezone }}>{{ zone }}</option>{% endfor %}
       </select>
       <small>Your working hours are set in this time zone.</small></label>
     <label>Video meeting link <input type="url" name="meeting_url" value="{{ pro.meeting_url }}" maxlength="300" placeholder="https://">
-      <small>The link to your own room on your video meeting service. Only clients with a paid session see it, on their session page. Use the service's waiting room so you let each client in yourself.</small></label>
+      <small>The link to your own room on your video meeting service. Only clients with a booked session see it, on their session page. Use the service's waiting room so you let each client in yourself.</small></label>
     <button class="btn">Save profile</button>
   </form>
 </section>

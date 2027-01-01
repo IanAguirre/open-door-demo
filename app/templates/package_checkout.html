@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Package · {{ config.APP_NAME }}{% endblock %}
+{% block content %}
+<section class="narrow">
+  <h1>Confirm and pay</h1>
+  <div class="card">
+    <dl class="summary">
+      <dt>Therapist</dt><dd>{{ pro.name }}{% if pro.title %}, {{ pro.title }}{% endif %}</dd>
+      <dt>Package</dt><dd>{{ offer.sessions }} sessions of {{ config.PACKAGE_MINUTES }} minutes</dd>
+      <dt>Per session</dt><dd>{{ (offer.price_cents // offer.sessions) | money }}</dd>
+      <dt>Total</dt><dd><strong>{{ offer.price_cents | money }}</strong> {{ config.CURRENCY }}</dd>
+    </dl>
+  </div>
+  <p class="muted">After paying, you choose a time for each session whenever suits you. The package does not expire. A session cancelled at least {{ config.CANCEL_HOURS }} hours ahead goes back into the package; a later cancellation or a missed session counts as used.</p>
+  {% if config.DEMO_MODE %}<p class="notice">Demo mode: pressing the button buys the package without taking any card details or money.</p>{% endif %}
+  <form method="post" action="/packages/{{ offer.sessions }}/pay" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-large">Pay {{ offer.price_cents | money }}</button>
+  </form>
+  <p><a href="/">Back to booking</a></p>
+</section>
+{% endblock %}

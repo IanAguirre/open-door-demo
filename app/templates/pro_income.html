@@ -3,11 +3,35 @@
 {% block content %}
 <h1>Income</h1>
 <div class="stats">
-  <div class="card stat"><span>Received for past sessions</span><strong>{{ totals.received | money }}</strong></div>
-  <div class="card stat"><span>Paid for upcoming sessions</span><strong>{{ totals.upcoming | money }}</strong></div>
+  <div class="card stat"><span>Received for past single sessions</span><strong>{{ totals.received | money }}</strong></div>
+  <div class="card stat"><span>Paid for upcoming single sessions</span><strong>{{ totals.upcoming | money }}</strong></div>
+  <div class="card stat"><span>Packages sold</span><strong>{{ totals.packages | money }}</strong></div>
   <div class="card stat"><span>Refunded</span><strong>{{ totals.refunded | money }}</strong></div>
 </div>
-<h2>Past sessions</h2>
+
+<h2>Packages sold</h2>
+{% if packages %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Bought</th><th>Client</th><th class="num">Sessions</th><th class="num">Still to use</th><th class="num">Paid</th></tr></thead>
+  <tbody>
+    {% for p in packages %}
+    <tr>
+      <td>{{ dt(p.created_at) }}</td>
+      <td>{{ p.customer_name }}</td>
+      <td class="num">{{ p.sessions }}</td>
+      <td class="num">{{ p.remaining }}</td>
+      <td class="num">{{ p.price_cents | money }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">No packages sold yet.</p>
+{% endif %}
+
+<h2>Past single sessions</h2>
 {% if sessions %}
 <div class="table-wrap">
 <table>
@@ -24,6 +48,6 @@
 </table>
 </div>
 {% else %}
-<p class="muted">No completed sessions yet.</p>
+<p class="muted">No completed single sessions yet.</p>
 {% endif %}
 {% endblock %}
