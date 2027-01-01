@@ -1,9 +1,9 @@
-"""Payments, refunds and what each professional is owed.
+"""Payments, refunds and the therapist's income.
 
 Only DemoProvider knows how money moves. To take real payments, replace it with a class
 for the chosen payment company that offers the same two methods. Hosted checkout pages
-work by sending the customer away and back; in that case call pay() from the page the
-customer returns to, once the provider confirms the charge.
+work by sending the client away and back; in that case call pay() from the page the
+client returns to, once the provider confirms the charge.
 """
 import secrets
 from datetime import timedelta
@@ -48,7 +48,7 @@ def pay(conn, appt, now=None):
 
 
 def cancel_problem(appt, by, now=None):
-    """Why this person cannot cancel the appointment, or None if they can."""
+    """Why this person (the 'customer' or the 'therapist') cannot cancel, or None if they can."""
     now = now or utcnow()
     if appt["status"] not in ("pending_payment", "confirmed"):
         return "This appointment can no longer be cancelled."
@@ -79,28 +79,12 @@ def cancel(conn, appt, by, now=None):
     return payment is not None
 
 
-def earnings(conn, pro_id):
-    """Money from completed sessions after the platform's share, split into paid out and owed."""
+def income(conn):
+    """What clients have paid: for finished sessions, for sessions still to come, and refunded."""
     row = conn.execute(
-        "SELECT COALESCE(SUM(price_cents - fee_cents), 0) AS earned, "
-        "COALESCE(SUM(CASE WHEN payout_id IS NULL THEN price_cents - fee_cents ELSE 0 END), 0) AS owed "
-        "FROM appointments WHERE pro_id = ? AND status = 'completed'",
-        (pro_id,),
+        "SELECT COALESCE(SUM(CASE WHEN a.status = 'completed' AND pay.status = 'paid' THEN pay.amount_cents END), 0) AS received, "
+        "COALESCE(SUM(CASE WHEN a.status = 'confirmed' AND pay.status = 'paid' THEN pay.amount_cents END), 0) AS upcoming, "
+        "COALESCE(SUM(CASE WHEN pay.status = 'refunded' THEN pay.amount_cents END), 0) AS refunded "
+        "FROM payments pay JOIN appointments a ON a.id = pay.appointment_id"
     ).fetchone()
-    return {"earned": row["earned"], "owed": row["owed"], "paid_out": row["earned"] - row["owed"]}
-
-
-def record_payout(conn, pro_id, now=None):
-    """Mark everything currently owed to a professional as paid out. Returns the amount."""
-    with db.transaction(conn):
-        owed = earnings(conn, pro_id)["owed"]
-        if owed <= 0:
-            return 0
-        cursor = conn.execute(
-            "INSERT INTO payouts (pro_id, amount_cents, created_at) VALUES (?, ?, ?)", (pro_id, owed, iso(now or utcnow()))
-        )
-        conn.execute(
-            "UPDATE appointments SET payout_id = ? WHERE pro_id = ? AND status = 'completed' AND payout_id IS NULL",
-            (cursor.lastrowid, pro_id),
-        )
-    return owed
+    return dict(row)

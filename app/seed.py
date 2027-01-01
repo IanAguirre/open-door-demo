@@ -1,89 +1,32 @@
-"""Sample data for trying the site. Every person here is fictional."""
+"""Starting data for trying the site: the therapist's account and one sample client.
+
+The therapist profile is taken from Dr Lappeman's published university profile. The price,
+working hours and the client are placeholders; the client is fictional.
+"""
 from datetime import timedelta
 
 from . import config, db, payments, scheduling, security, timeutil
 
 DEMO_LOGINS = (
-    ("Customer", "customer@example.com"),
-    ("Professional", "pro@example.com"),
-    ("Administrator", "admin@example.com"),
+    ("Client", "customer@example.com"),
+    ("Therapist", "pro@example.com"),
 )
 
-WEEKDAYS_9_TO_5 = [(day, 9 * 60, 17 * 60) for day in range(5)]
-
-PROFESSIONALS = [
-    {
-        "name": "Sofia Navarro",
-        "email": "pro@example.com",
-        "timezone": "Europe/Madrid",
-        "title": "Clinical psychologist",
-        "country": "Spain",
-        "languages": "Spanish, English",
-        "specialties": "Anxiety, Stress, Relationships",
-        "price_cents": 6000,
-        "session_minutes": 50,
-        "status": "approved",
-        "hours": WEEKDAYS_9_TO_5,
-        "bio": "I help adults who feel overwhelmed by worry or stress find practical ways to feel steadier. "
-        "Sessions are calm, structured and move at your pace.",
-    },
-    {
-        "name": "Omar Haddad",
-        "email": "omar@example.com",
-        "timezone": "Asia/Dubai",
-        "title": "Counselling psychologist",
-        "country": "United Arab Emirates",
-        "languages": "Arabic, English",
-        "specialties": "Depression, Grief, Family",
-        "price_cents": 7000,
-        "session_minutes": 50,
-        "status": "approved",
-        "hours": [(day, 10 * 60, 18 * 60) for day in (6, 0, 1, 2, 3)],
-        "bio": "I work with people facing loss, low mood and family pressure, in Arabic or English.",
-    },
-    {
-        "name": "Claire Dubois",
-        "email": "claire@example.com",
-        "timezone": "Europe/Paris",
-        "title": "Psychotherapist",
-        "country": "France",
-        "languages": "French, English",
-        "specialties": "Burnout, Self-esteem, Stress",
-        "price_cents": 6500,
-        "session_minutes": 45,
-        "status": "approved",
-        "hours": [(day, 12 * 60, 20 * 60) for day in range(4)],
-        "bio": "I support professionals recovering from burnout and rebuilding confidence at work and at home.",
-    },
-    {
-        "name": "Daniel Okafor",
-        "email": "daniel@example.com",
-        "timezone": "Africa/Lagos",
-        "title": "Trauma counsellor",
-        "country": "Nigeria",
-        "languages": "English",
-        "specialties": "Trauma, Anxiety",
-        "price_cents": 4500,
-        "session_minutes": 60,
-        "status": "approved",
-        "hours": WEEKDAYS_9_TO_5 + [(5, 9 * 60, 13 * 60)],
-        "bio": "I offer a steady, respectful space to work through difficult experiences one step at a time.",
-    },
-    {
-        "name": "Lucia Fernandez",
-        "email": "lucia@example.com",
-        "timezone": "America/Mexico_City",
-        "title": "Family therapist",
-        "country": "Mexico",
-        "languages": "Spanish",
-        "specialties": "Couples, Parenting",
-        "price_cents": 4000,
-        "session_minutes": 50,
-        "status": "pending",
-        "hours": WEEKDAYS_9_TO_5,
-        "bio": "I work with couples and parents who want to communicate better and argue less.",
-    },
-]
+THERAPIST = {
+    "name": "Dr Maura Lappeman",
+    "email": "pro@example.com",
+    "timezone": "Africa/Johannesburg",
+    "title": "Clinical psychologist",
+    "country": "South Africa",
+    "languages": "English",
+    "specialties": "Trauma, Community psychology",
+    "price_cents": 6000,
+    "session_minutes": 50,
+    "hours": [(day, 9 * 60, 17 * 60) for day in range(5)],
+    "bio": "Clinical psychologist with a PhD in Clinical Psychology from Stellenbosch University and an MA in "
+    "Clinical Psychology from the University of Cape Town. In private practice since 2015.\n\n"
+    "Sessions are held in English, by video.",
+}
 
 
 def _add_user(conn, email, name, role, zone, password_hash, created):
@@ -94,70 +37,69 @@ def _add_user(conn, email, name, role, zone, password_hash, created):
     return cursor.lastrowid
 
 
+def _finished_session(conn, customer_id, pro, start):
+    """A paid session in the past, so the income page has something to show."""
+    cursor = conn.execute(
+        "INSERT INTO appointments (customer_id, pro_id, start_utc, end_utc, status, price_cents, created_at) "
+        "VALUES (?, ?, ?, ?, 'completed', ?, ?)",
+        (
+            customer_id,
+            pro["user_id"],
+            timeutil.iso(start),
+            timeutil.iso(start + timedelta(minutes=pro["session_minutes"])),
+            pro["price_cents"],
+            timeutil.iso(start - timedelta(days=2)),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO payments (appointment_id, amount_cents, currency, provider, provider_ref, status, created_at) "
+        "VALUES (?, ?, ?, 'demo', ?, 'paid', ?)",
+        (
+            cursor.lastrowid,
+            pro["price_cents"],
+            config.CURRENCY,
+            f"demo_sample_{cursor.lastrowid}",
+            timeutil.iso(start - timedelta(days=2)),
+        ),
+    )
+
+
 def run(path):
     conn = db.connect(path)
     try:
         now = timeutil.now()
         created = timeutil.iso(now)
         password_hash = security.hash_password(config.DEMO_PASSWORD)
-        _add_user(conn, "admin@example.com", "Site Administrator", "admin", "UTC", password_hash, created)
         customer_id = _add_user(conn, "customer@example.com", "Alex Morgan", "customer", "UTC", password_hash, created)
-        for number, pro in enumerate(PROFESSIONALS, start=1):
-            pro_id = _add_user(conn, pro["email"], pro["name"], "pro", pro["timezone"], password_hash, created)
-            conn.execute(
-                "INSERT INTO professionals (user_id, title, bio, specialties, languages, country, license_no, "
-                "price_cents, session_minutes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    pro_id,
-                    pro["title"],
-                    pro["bio"],
-                    pro["specialties"],
-                    pro["languages"],
-                    pro["country"],
-                    f"SAMPLE-{number:04d}",
-                    pro["price_cents"],
-                    pro["session_minutes"],
-                    pro["status"],
-                ),
-            )
-            conn.executemany(
-                "INSERT INTO availability (pro_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)",
-                [(pro_id, day, start, end) for day, start, end in pro["hours"]],
-            )
-
-        demo_pro = scheduling.get_pro(conn, conn.execute("SELECT id FROM users WHERE email = 'pro@example.com'").fetchone()[0])
-        price = demo_pro["price_cents"]
-        # Two finished sessions, so earnings and payouts have something to show.
+        pro_id = _add_user(
+            conn, THERAPIST["email"], THERAPIST["name"], "pro", THERAPIST["timezone"], password_hash, created
+        )
+        conn.execute(
+            "INSERT INTO professionals (user_id, title, bio, specialties, languages, country, price_cents, "
+            "session_minutes, meeting_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                pro_id,
+                THERAPIST["title"],
+                THERAPIST["bio"],
+                THERAPIST["specialties"],
+                THERAPIST["languages"],
+                THERAPIST["country"],
+                THERAPIST["price_cents"],
+                THERAPIST["session_minutes"],
+                config.MEETING_URL,
+            ),
+        )
+        conn.executemany(
+            "INSERT INTO availability (pro_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)",
+            [(pro_id, day, start, end) for day, start, end in THERAPIST["hours"]],
+        )
+        pro = scheduling.therapist(conn)
         for days_ago in (7, 3):
-            start = now - timedelta(days=days_ago)
-            cursor = conn.execute(
-                "INSERT INTO appointments (customer_id, pro_id, start_utc, end_utc, status, price_cents, fee_cents, "
-                "created_at) VALUES (?, ?, ?, ?, 'completed', ?, ?, ?)",
-                (
-                    customer_id,
-                    demo_pro["user_id"],
-                    timeutil.iso(start),
-                    timeutil.iso(start + timedelta(minutes=demo_pro["session_minutes"])),
-                    price,
-                    scheduling.platform_fee(price),
-                    timeutil.iso(start - timedelta(days=2)),
-                ),
-            )
-            conn.execute(
-                "INSERT INTO payments (appointment_id, amount_cents, currency, provider, provider_ref, status, created_at) "
-                "VALUES (?, ?, ?, 'demo', ?, 'paid', ?)",
-                (
-                    cursor.lastrowid,
-                    price,
-                    config.CURRENCY,
-                    f"demo_sample_{days_ago}",
-                    timeutil.iso(start - timedelta(days=2)),
-                ),
-            )
-        # One upcoming paid session, booked through the same code a real customer uses.
-        later = [slot for slot in scheduling.available_slots(conn, demo_pro, now) if slot > now + timedelta(hours=26)]
+            _finished_session(conn, customer_id, pro, now - timedelta(days=days_ago))
+        # One upcoming paid session, booked through the same code a real client uses.
+        later = [slot for slot in scheduling.available_slots(conn, pro, now) if slot > now + timedelta(hours=26)]
         if later:
-            appt_id = scheduling.book_slot(conn, customer_id, demo_pro["user_id"], timeutil.iso(later[0]), now)
+            appt_id = scheduling.book_slot(conn, customer_id, timeutil.iso(later[0]), now)
             payments.pay(conn, scheduling.get_appointment(conn, appt_id), now)
     finally:
         conn.close()
