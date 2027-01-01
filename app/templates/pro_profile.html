@@ -37,10 +37,24 @@
       <select name="timezone">
         {% for zone in timezones %}<option {{ 'selected' if zone == pro.timezone }}>{{ zone }}</option>{% endfor %}
       </select>
-      <small>Your working hours are set in this time zone.</small></label>
-    <label>Video meeting link <input type="url" name="meeting_url" value="{{ pro.meeting_url }}" maxlength="300" placeholder="https://">
-      <small>The link to your own room on your video meeting service. Only clients with a booked session see it, on their session page. Use the service's waiting room so you let each client in yourself.</small></label>
+      <small>Your calendar is marked in this time zone.</small></label>
+    <label>Fallback video link <input type="url" name="meeting_url" value="{{ pro.meeting_url }}" maxlength="300" placeholder="https://">
+      <small>Used for a session when a Google Meet cannot be created for it. Only clients with a booked session see it, on their session page.</small></label>
     <button class="btn">Save profile</button>
   </form>
+
+  <h2>Google Meet</h2>
+  {% if google_connected %}
+  <p class="flash">Google Meet is connected. Each session gets its own meeting on your Google account, created when its session page is first opened. Your client asks to join and you let them in.</p>
+  <form method="post" action="/pro/google/disconnect">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-quiet">Disconnect Google Meet</button>
+  </form>
+  {% elif google_configured %}
+  <p>Connect your Google account and each session gets its own Google Meet automatically. Google will ask you to sign in and to allow this site to create meetings for you. It cannot see your email, your calendar or any other meetings.</p>
+  <p><a class="btn" href="/pro/google/connect">Connect Google Meet</a></p>
+  {% else %}
+  <p class="muted">Automatic Google Meet meetings have not been set up for this site yet. Until then, sessions use the fallback link above.</p>
+  {% endif %}
 </section>
 {% endblock %}

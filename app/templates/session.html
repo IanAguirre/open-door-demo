@@ -8,11 +8,11 @@
   <div class="card video-link">
     <h2>Video call</h2>
     {% if meeting_url %}
-    <p>The session takes place in {{ 'your' if is_pro else 'the therapist\'s' }} video meeting room on <strong>{{ meeting_host }}</strong>.</p>
+    <p>This session's video call is on <strong>{{ meeting_host }}</strong>.</p>
     <p><a class="btn btn-large" href="{{ meeting_url }}" target="_blank" rel="noopener noreferrer">Join video call</a></p>
-    <p class="muted">It opens in a new tab or in the meeting app. {% if not is_pro %}You may wait a moment until the therapist lets you in.{% endif %}</p>
+    <p class="muted">It opens in a new tab or in the meeting app. {% if is_pro %}Your client asks to join and you let them in.{% else %}You may wait a moment until the therapist lets you in.{% endif %}</p>
     {% elif is_pro %}
-    <p class="notice">You have not added your video meeting link yet. <a href="/pro/profile">Add it to your profile</a>, then come back to this page.</p>
+    <p class="notice">This session has no video link. <a href="/pro/profile">Connect Google Meet or add a fallback link on your profile</a>, then come back to this page.</p>
     {% else %}
     <p class="notice">The video link is not available yet. Your therapist will send it to you in the chat on this page.</p>
     {% endif %}
