@@ -1,5 +1,5 @@
 """Open times, bookings and the appointment life cycle."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from . import config, db
 from .timeutil import UTC, iso, now as utcnow, parse, zone
@@ -85,17 +85,28 @@ def appointments_for(conn, column, user_id):
     return conn.execute(APPOINTMENT_SQL + f" WHERE a.{column} = ? ORDER BY a.start_utc", (user_id,)).fetchall()
 
 
+def open_hours(conn, first_day, last_day):
+    """The stretches of time marked open from one date to another (both included), in order."""
+    return conn.execute(
+        "SELECT day, start_min, end_min FROM open_hours WHERE day BETWEEN ? AND ? ORDER BY day, start_min",
+        (first_day.isoformat(), last_day.isoformat()),
+    ).fetchall()
+
+
+def set_open_hours(conn, days, stretches):
+    """Replace the open hours of these dates with the given stretches: (date, start minute, end minute)."""
+    with db.transaction(conn):
+        conn.execute(f"DELETE FROM open_hours WHERE day IN ({', '.join('?' for _ in days)})", days)
+        conn.executemany("INSERT INTO open_hours (day, start_min, end_min) VALUES (?, ?, ?)", stretches)
+
+
 def available_slots(conn, pro, minutes, now=None):
-    """Start times (UTC) a client can book for a session of this length, from the therapist's weekly hours."""
+    """Start times (UTC) a client can book for a session of this length, inside the hours marked open."""
     now = now or utcnow()
     tz = zone(pro["timezone"])
     length = timedelta(minutes=minutes)
     earliest = now + timedelta(minutes=config.MIN_NOTICE_MINUTES)
     latest = now + timedelta(days=config.BOOKING_DAYS_AHEAD)
-    hours = {
-        row["weekday"]: (row["start_min"], row["end_min"])
-        for row in conn.execute("SELECT * FROM availability WHERE pro_id = ?", (pro["user_id"],))
-    }
     taken = [
         (parse(row["start_utc"]), parse(row["end_utc"]))
         for row in conn.execute(
@@ -104,14 +115,13 @@ def available_slots(conn, pro, minutes, now=None):
             (pro["user_id"], iso(now)),
         )
     ]
-    slots = []
     first_day = now.astimezone(tz).date()
-    for offset in range(config.BOOKING_DAYS_AHEAD + 2):
-        day = first_day + timedelta(days=offset)
-        if day.weekday() not in hours:
-            continue
-        minute, end_minute = hours[day.weekday()]
-        while minute + minutes <= end_minute:
+    last_day = first_day + timedelta(days=config.BOOKING_DAYS_AHEAD + 1)
+    slots = []
+    for row in open_hours(conn, first_day, last_day):
+        day = date.fromisoformat(row["day"])
+        minute = row["start_min"]
+        while minute + minutes <= row["end_min"]:
             wall = datetime(day.year, day.month, day.day, minute // 60, minute % 60)
             start = wall.replace(tzinfo=tz).astimezone(UTC)
             minute += minutes

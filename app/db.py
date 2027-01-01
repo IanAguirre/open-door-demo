@@ -67,13 +67,18 @@ CREATE TABLE IF NOT EXISTS consents (
     signed_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS consents_by_user ON consents (user_id, id);
--- Weekly hours, in the therapist's own time zone (weekday 0 = Monday).
-CREATE TABLE IF NOT EXISTS availability (
-    pro_id INTEGER NOT NULL REFERENCES professionals(user_id) ON DELETE CASCADE,
-    weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+-- The hours the therapist has marked as open on her calendar: one row per unbroken stretch,
+-- with the date and the minutes after midnight in her own time zone.
+CREATE TABLE IF NOT EXISTS open_hours (
+    day TEXT NOT NULL,
     start_min INTEGER NOT NULL,
     end_min INTEGER NOT NULL,
-    PRIMARY KEY (pro_id, weekday)
+    PRIMARY KEY (day, start_min)
+);
+-- Small site-wide values, such as the therapist's approval to create Google Meet meetings.
+CREATE TABLE IF NOT EXISTS settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS appointments (
     id INTEGER PRIMARY KEY,
@@ -84,6 +89,7 @@ CREATE TABLE IF NOT EXISTS appointments (
     status TEXT NOT NULL CHECK (status IN ('pending_payment', 'confirmed', 'completed', 'cancelled')),
     price_cents INTEGER NOT NULL,
     package_id INTEGER REFERENCES packages(id),
+    meeting_url TEXT NOT NULL DEFAULT '',
     hold_expires_at TEXT,
     cancel_reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL

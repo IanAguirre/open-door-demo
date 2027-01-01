@@ -68,7 +68,8 @@ class Req:
         self.cookies = request.cookies
         self.headers = request.headers
         self.db = conn
-        self.form, self.json = {}, None
+        # form has one value per field; fields has every value, for boxes that can be ticked many times.
+        self.form, self.fields, self.json = {}, {}, None
         if body:
             if request.headers.get("content-type", "").startswith("application/json"):
                 try:
@@ -76,8 +77,8 @@ class Req:
                 except ValueError:
                     pass
             else:
-                fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
-                self.form = {key: values[-1].strip() for key, values in fields.items()}
+                self.fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+                self.form = {key: values[-1].strip() for key, values in self.fields.items()}
         self.wants_json = self.path.endswith("/events")
         self.token = self.cookies.get("sid", "")
         self.user = security.find_user(conn, self.token) if self.token else None
