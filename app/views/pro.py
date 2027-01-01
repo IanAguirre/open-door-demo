@@ -12,9 +12,9 @@ from .. import config, consent, db, google_meet, payments, scheduling, timeutil
 from ..web import HTTPError, set_cookie, split_list
 
 log = logging.getLogger(__name__)
-HALF_HOUR = 30
-# The half-hours shown on the calendar, as minutes after midnight.
-GRID = range(config.CALENDAR_FIRST_HOUR * 60, config.CALENDAR_LAST_HOUR * 60, HALF_HOUR)
+BLOCK = config.CALENDAR_BLOCK_MINUTES
+# The blocks shown on the calendar, as minutes after midnight.
+GRID = range(config.CALENDAR_FIRST_HOUR * 60, config.CALENDAR_LAST_HOUR * 60, BLOCK)
 
 SESSION_LENGTHS = (25, 30, 45, 50, 60, 90)
 PACKAGE_SIZES = (3, 6, 12)
@@ -164,7 +164,7 @@ def _week(pro, asked):
 
 
 def _stretches(ticked, days):
-    """Join the ticked half-hours of these dates (sent as "2027-01-05T540") into unbroken stretches."""
+    """Join the ticked blocks of these dates (sent as "2027-01-05T540") into unbroken stretches."""
     cells = set()
     for value in ticked:
         day, _, minute = value.partition("T")
@@ -173,21 +173,22 @@ def _stretches(ticked, days):
     stretches = []
     for day, minute in sorted(cells):
         if stretches and stretches[-1][0] == day and stretches[-1][2] == minute:
-            stretches[-1] = (day, stretches[-1][1], minute + HALF_HOUR)
+            stretches[-1] = (day, stretches[-1][1], minute + BLOCK)
         else:
-            stretches.append((day, minute, minute + HALF_HOUR))
+            stretches.append((day, minute, minute + BLOCK))
     return stretches
 
 
 def availability_form(req):
-    """The therapist's calendar for one week: she ticks the half-hours she is open on each date."""
+    """The therapist's calendar for one week: she ticks the blocks she is open on each date."""
     pro = scheduling.therapist(req.db)
     monday, today, first, last = _week(pro, req.query.get("week", ""))
     days = [monday + timedelta(days=n) for n in range(7)]
     open_cells = {
         (row["day"], minute)
         for row in scheduling.open_hours(req.db, days[0], days[-1])
-        for minute in range(row["start_min"], row["end_min"], HALF_HOUR)
+        for minute in GRID
+        if row["start_min"] <= minute and minute + BLOCK <= row["end_min"]
     }
     return req.render(
         "pro_availability.html",
