@@ -31,6 +31,10 @@ class DemoProvider:
 provider = DemoProvider()
 
 
+def money(cents):
+    return f"{config.CURRENCY_SYMBOL}{cents / 100:,.2f}"
+
+
 def pay(conn, appt, now=None):
     """Charge for a held appointment and confirm it."""
     now = now or utcnow()
@@ -47,6 +51,30 @@ def pay(conn, appt, now=None):
         conn.execute("UPDATE appointments SET status = 'confirmed', hold_expires_at = NULL WHERE id = ?", (appt["id"],))
 
 
+def buy_package(conn, customer_id, sessions, now=None):
+    """Charge for a package of prepaid sessions, which the client then books from."""
+    now = now or utcnow()
+    with db.transaction(conn):
+        offer = conn.execute("SELECT price_cents FROM package_types WHERE sessions = ?", (sessions,)).fetchone()
+        if not offer:
+            raise PaymentError("That package is not on offer.")
+        reference = provider.charge(offer["price_cents"], config.CURRENCY, f"Package of {sessions} sessions")
+        conn.execute(
+            "INSERT INTO packages (customer_id, sessions, minutes, price_cents, currency, provider, provider_ref, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                customer_id,
+                sessions,
+                config.PACKAGE_MINUTES,
+                offer["price_cents"],
+                config.CURRENCY,
+                provider.name,
+                reference,
+                iso(now),
+            ),
+        )
+
+
 def cancel_problem(appt, by, now=None):
     """Why this person (the 'customer' or the 'therapist') cannot cancel, or None if they can."""
     now = now or utcnow()
@@ -61,7 +89,10 @@ def cancel_problem(appt, by, now=None):
 
 
 def cancel(conn, appt, by, now=None):
-    """Cancel an appointment and refund any payment. Returns True if money was refunded."""
+    """Cancel an appointment and refund any payment. Returns True if money was refunded.
+
+    A session booked from a package has no payment of its own; cancelling it frees the package session.
+    """
     problem = cancel_problem(appt, by, now)
     if problem:
         raise PaymentError(problem)
@@ -80,11 +111,12 @@ def cancel(conn, appt, by, now=None):
 
 
 def income(conn):
-    """What clients have paid: for finished sessions, for sessions still to come, and refunded."""
+    """What clients have paid: for finished sessions, for sessions still to come, for packages, and refunded."""
     row = conn.execute(
         "SELECT COALESCE(SUM(CASE WHEN a.status = 'completed' AND pay.status = 'paid' THEN pay.amount_cents END), 0) AS received, "
         "COALESCE(SUM(CASE WHEN a.status = 'confirmed' AND pay.status = 'paid' THEN pay.amount_cents END), 0) AS upcoming, "
         "COALESCE(SUM(CASE WHEN pay.status = 'refunded' THEN pay.amount_cents END), 0) AS refunded "
         "FROM payments pay JOIN appointments a ON a.id = pay.appointment_id"
     ).fetchone()
-    return dict(row)
+    packages = conn.execute("SELECT COALESCE(SUM(price_cents), 0) FROM packages").fetchone()[0]
+    return {**dict(row), "packages": packages}

@@ -1,9 +1,13 @@
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import timedelta
 
 from . import config, timeutil
+
+
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def hash_password(password):

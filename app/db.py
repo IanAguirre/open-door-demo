@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS logins (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at TEXT NOT NULL
 );
--- The site belongs to one therapist; this holds her public profile and session settings.
+-- The site belongs to one therapist; this holds her public profile and video link.
 CREATE TABLE IF NOT EXISTS professionals (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -25,10 +25,48 @@ CREATE TABLE IF NOT EXISTS professionals (
     specialties TEXT NOT NULL DEFAULT '',
     languages TEXT NOT NULL DEFAULT '',
     country TEXT NOT NULL DEFAULT '',
-    price_cents INTEGER NOT NULL DEFAULT 5000,
-    session_minutes INTEGER NOT NULL DEFAULT 50,
     meeting_url TEXT NOT NULL DEFAULT ''
 );
+-- The session lengths she offers, each with its price.
+CREATE TABLE IF NOT EXISTS session_types (
+    minutes INTEGER PRIMARY KEY,
+    price_cents INTEGER NOT NULL
+);
+-- Packages of prepaid sessions on offer, by number of sessions.
+CREATE TABLE IF NOT EXISTS package_types (
+    sessions INTEGER PRIMARY KEY,
+    price_cents INTEGER NOT NULL
+);
+-- Packages clients have bought. Sessions booked from one point back to it.
+CREATE TABLE IF NOT EXISTS packages (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES users(id),
+    sessions INTEGER NOT NULL,
+    minutes INTEGER NOT NULL,
+    price_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    provider_ref TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+-- Signed online therapy consent forms. A client's newest one is the one in force.
+CREATE TABLE IF NOT EXISTS consents (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    version TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    date_of_birth TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    session_address TEXT NOT NULL,
+    emergency_contact TEXT NOT NULL,
+    nearest_hospital TEXT NOT NULL,
+    fees TEXT NOT NULL,
+    signing_as TEXT NOT NULL CHECK (signing_as IN ('client', 'guardian')),
+    signature TEXT NOT NULL,
+    signed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS consents_by_user ON consents (user_id, id);
 -- Weekly hours, in the therapist's own time zone (weekday 0 = Monday).
 CREATE TABLE IF NOT EXISTS availability (
     pro_id INTEGER NOT NULL REFERENCES professionals(user_id) ON DELETE CASCADE,
@@ -45,6 +83,7 @@ CREATE TABLE IF NOT EXISTS appointments (
     end_utc TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('pending_payment', 'confirmed', 'completed', 'cancelled')),
     price_cents INTEGER NOT NULL,
+    package_id INTEGER REFERENCES packages(id),
     hold_expires_at TEXT,
     cancel_reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL

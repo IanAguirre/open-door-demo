@@ -1,11 +1,11 @@
 """Starting data for trying the site: the therapist's account and one sample client.
 
-The therapist profile is taken from Dr Lappeman's published university profile. The price,
-working hours and the client are placeholders; the client is fictional.
+The therapist profile is taken from Dr Lappeman's published university profile and her prices
+from her rates sheet. Her working hours are a placeholder. The sample client is fictional.
 """
 from datetime import timedelta
 
-from . import config, db, payments, scheduling, security, timeutil
+from . import config, consent, db, payments, scheduling, security, timeutil
 
 DEMO_LOGINS = (
     ("Client", "customer@example.com"),
@@ -20,12 +20,25 @@ THERAPIST = {
     "country": "South Africa",
     "languages": "English",
     "specialties": "Trauma, Community psychology",
-    "price_cents": 6000,
-    "session_minutes": 50,
     "hours": [(day, 9 * 60, 17 * 60) for day in range(5)],
     "bio": "Clinical psychologist with a PhD in Clinical Psychology from Stellenbosch University and an MA in "
     "Clinical Psychology from the University of Cape Town. In private practice since 2015.\n\n"
     "Sessions are held in English, by video.",
+}
+# Minutes: price in cents, and sessions in a package: price in cents.
+SESSION_PRICES = {25: 12700, 50: 24700}
+PACKAGE_PRICES = {3: 69300, 6: 123100, 12: 231200}
+
+SAMPLE_CLIENT_CONSENT = {
+    "full_name": "Alex Morgan",
+    "date_of_birth": "1990-01-01",
+    "email": "customer@example.com",
+    "phone": "+000 000 0000 (sample)",
+    "session_address": "Sample address, Kuwait City",
+    "emergency_contact": "Sam Morgan, sibling, +000 000 0001 (sample)",
+    "nearest_hospital": "Sample Hospital, Kuwait City",
+    "signing_as": "client",
+    "signature": "Alex Morgan",
 }
 
 
@@ -37,30 +50,19 @@ def _add_user(conn, email, name, role, zone, password_hash, created):
     return cursor.lastrowid
 
 
-def _finished_session(conn, customer_id, pro, start):
+def _finished_session(conn, customer_id, pro_id, start, minutes):
     """A paid session in the past, so the income page has something to show."""
+    price = SESSION_PRICES[minutes]
+    paid_at = timeutil.iso(start - timedelta(days=2))
     cursor = conn.execute(
         "INSERT INTO appointments (customer_id, pro_id, start_utc, end_utc, status, price_cents, created_at) "
         "VALUES (?, ?, ?, ?, 'completed', ?, ?)",
-        (
-            customer_id,
-            pro["user_id"],
-            timeutil.iso(start),
-            timeutil.iso(start + timedelta(minutes=pro["session_minutes"])),
-            pro["price_cents"],
-            timeutil.iso(start - timedelta(days=2)),
-        ),
+        (customer_id, pro_id, timeutil.iso(start), timeutil.iso(start + timedelta(minutes=minutes)), price, paid_at),
     )
     conn.execute(
         "INSERT INTO payments (appointment_id, amount_cents, currency, provider, provider_ref, status, created_at) "
         "VALUES (?, ?, ?, 'demo', ?, 'paid', ?)",
-        (
-            cursor.lastrowid,
-            pro["price_cents"],
-            config.CURRENCY,
-            f"demo_sample_{cursor.lastrowid}",
-            timeutil.iso(start - timedelta(days=2)),
-        ),
+        (cursor.lastrowid, price, config.CURRENCY, f"demo_sample_{cursor.lastrowid}", paid_at),
     )
 
 
@@ -75,8 +77,8 @@ def run(path):
             conn, THERAPIST["email"], THERAPIST["name"], "pro", THERAPIST["timezone"], password_hash, created
         )
         conn.execute(
-            "INSERT INTO professionals (user_id, title, bio, specialties, languages, country, price_cents, "
-            "session_minutes, meeting_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO professionals (user_id, title, bio, specialties, languages, country, meeting_url) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 pro_id,
                 THERAPIST["title"],
@@ -84,8 +86,6 @@ def run(path):
                 THERAPIST["specialties"],
                 THERAPIST["languages"],
                 THERAPIST["country"],
-                THERAPIST["price_cents"],
-                THERAPIST["session_minutes"],
                 config.MEETING_URL,
             ),
         )
@@ -93,13 +93,16 @@ def run(path):
             "INSERT INTO availability (pro_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)",
             [(pro_id, day, start, end) for day, start, end in THERAPIST["hours"]],
         )
-        pro = scheduling.therapist(conn)
+        conn.executemany("INSERT INTO session_types (minutes, price_cents) VALUES (?, ?)", SESSION_PRICES.items())
+        conn.executemany("INSERT INTO package_types (sessions, price_cents) VALUES (?, ?)", PACKAGE_PRICES.items())
+        consent.sign(conn, customer_id, SAMPLE_CLIENT_CONSENT)
         for days_ago in (7, 3):
-            _finished_session(conn, customer_id, pro, now - timedelta(days=days_ago))
+            _finished_session(conn, customer_id, pro_id, now - timedelta(days=days_ago), 50)
         # One upcoming paid session, booked through the same code a real client uses.
-        later = [slot for slot in scheduling.available_slots(conn, pro, now) if slot > now + timedelta(hours=26)]
+        pro = scheduling.therapist(conn)
+        later = [slot for slot in scheduling.available_slots(conn, pro, 50, now) if slot > now + timedelta(hours=26)]
         if later:
-            appt_id = scheduling.book_slot(conn, customer_id, timeutil.iso(later[0]), now)
+            appt_id = scheduling.book_slot(conn, customer_id, 50, timeutil.iso(later[0]), now)
             payments.pay(conn, scheduling.get_appointment(conn, appt_id), now)
     finally:
         conn.close()

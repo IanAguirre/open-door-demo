@@ -8,7 +8,8 @@ import jinja2
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from . import config, db, scheduling, security, seed, timeutil
+from . import config, consent, db, scheduling, security, seed, timeutil
+from .payments import money
 
 MAX_BODY = 64 * 1024
 CONTENT_POLICY = (
@@ -33,10 +34,6 @@ def split_list(text):
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
-def money(cents):
-    return f"{config.CURRENCY_SYMBOL}{cents / 100:,.2f}"
-
-
 def initials(name):
     return "".join(part[0] for part in name.split()[:2]).upper()
 
@@ -45,7 +42,13 @@ templates = jinja2.Environment(
     loader=jinja2.FileSystemLoader(str(config.BASE_DIR / "app" / "templates")), autoescape=True
 )
 templates.filters.update(money=money, tags=split_list, initials=initials)
-templates.globals.update(config=config, status_labels=STATUS_LABELS, demo_logins=seed.DEMO_LOGINS)
+templates.globals.update(
+    config=config,
+    status_labels=STATUS_LABELS,
+    demo_logins=seed.DEMO_LOGINS,
+    consent_fields=consent.FIELDS,
+    signing_as=consent.SIGNING_AS,
+)
 
 
 def set_cookie(response, name, value, max_age):

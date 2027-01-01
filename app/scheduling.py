@@ -5,11 +5,19 @@ from . import config, db
 from .timeutil import UTC, iso, now as utcnow, parse, zone
 
 APPOINTMENT_SQL = """
-    SELECT a.*, c.name AS customer_name, p.name AS pro_name, pay.status AS payment_status
+    SELECT a.*, c.name AS customer_name, p.name AS pro_name, 
+           COALESCE(pay.status, CASE WHEN a.package_id IS NOT NULL THEN 'package' END) AS payment_status
     FROM appointments a
     JOIN users c ON c.id = a.customer_id
     JOIN users p ON p.id = a.pro_id
     LEFT JOIN payments pay ON pay.appointment_id = a.id
+"""
+# A session counts against its package while it is booked or done; a cancelled one goes back.
+PACKAGE_SQL = """
+    SELECT p.*, u.name AS customer_name, p.sessions - (
+        SELECT COUNT(*) FROM appointments a WHERE a.package_id = p.id AND a.status IN ('confirmed', 'completed')
+    ) AS remaining
+    FROM packages p JOIN users u ON u.id = p.customer_id
 """
 
 
@@ -36,6 +44,38 @@ def therapist(conn):
     ).fetchone()
 
 
+def session_types(conn):
+    """The session lengths on offer, shortest first, each with its price."""
+    return conn.execute("SELECT minutes, price_cents FROM session_types ORDER BY minutes").fetchall()
+
+
+def package_types(conn):
+    """The packages on offer, smallest first, each with its price."""
+    return conn.execute("SELECT sessions, price_cents FROM package_types ORDER BY sessions").fetchall()
+
+
+def packages_of(conn, customer_id):
+    """The packages a client has bought, oldest first, each with its sessions still unused."""
+    return conn.execute(PACKAGE_SQL + " WHERE p.customer_id = ? ORDER BY p.id", (customer_id,)).fetchall()
+
+
+def all_packages(conn):
+    """Every package sold, newest first, each with its sessions still unused."""
+    return conn.execute(PACKAGE_SQL + " ORDER BY p.id DESC").fetchall()
+
+
+def sessions_left(conn, customer_id):
+    return sum(package["remaining"] for package in packages_of(conn, customer_id))
+
+
+def usable_package(conn, customer_id, minutes):
+    """The client's oldest package with a session of this length still unused, or None."""
+    for package in packages_of(conn, customer_id):
+        if package["minutes"] == minutes and package["remaining"] > 0:
+            return package
+    return None
+
+
 def get_appointment(conn, appt_id):
     return conn.execute(APPOINTMENT_SQL + " WHERE a.id = ?", (appt_id,)).fetchone()
 
@@ -45,11 +85,10 @@ def appointments_for(conn, column, user_id):
     return conn.execute(APPOINTMENT_SQL + f" WHERE a.{column} = ? ORDER BY a.start_utc", (user_id,)).fetchall()
 
 
-def available_slots(conn, pro, now=None):
-    """Start times (UTC) a client can book, built from the therapist's weekly hours."""
+def available_slots(conn, pro, minutes, now=None):
+    """Start times (UTC) a client can book for a session of this length, from the therapist's weekly hours."""
     now = now or utcnow()
     tz = zone(pro["timezone"])
-    minutes = pro["session_minutes"]
     length = timedelta(minutes=minutes)
     earliest = now + timedelta(minutes=config.MIN_NOTICE_MINUTES)
     latest = now + timedelta(days=config.BOOKING_DAYS_AHEAD)
@@ -87,8 +126,11 @@ def available_slots(conn, pro, now=None):
     return slots
 
 
-def book_slot(conn, customer_id, start_text, now=None):
-    """Hold a time for a client until they pay. Returns the new appointment id."""
+def book_slot(conn, customer_id, minutes, start_text, now=None):
+    """Book a time for a client. Returns the new appointment id.
+
+    With an unused package session the time is confirmed at once; otherwise it is held until they pay.
+    """
     now = now or utcnow()
     try:
         start = parse(start_text)
@@ -98,27 +140,32 @@ def book_slot(conn, customer_id, start_text, now=None):
         pro = therapist(conn)
         if not pro:
             raise BookingError("Bookings are not open yet.")
+        offered = conn.execute("SELECT price_cents FROM session_types WHERE minutes = ?", (minutes,)).fetchone()
+        if not offered:
+            raise BookingError("That session length is not offered. Please choose another.")
         # A client holds one unpaid time at a time, so nobody can block the calendar.
         conn.execute(
             "UPDATE appointments SET status = 'cancelled', cancel_reason = 'Replaced by a newer booking' "
             "WHERE customer_id = ? AND status = 'pending_payment'",
             (customer_id,),
         )
-        if start not in available_slots(conn, pro, now):
+        if start not in available_slots(conn, pro, minutes, now):
             raise BookingError("That time has just been taken. Please choose another.")
-        cursor = conn.execute(
-            "INSERT INTO appointments (customer_id, pro_id, start_utc, end_utc, status, price_cents, "
-            "hold_expires_at, created_at) VALUES (?, ?, ?, ?, 'pending_payment', ?, ?, ?)",
-            (
-                customer_id,
-                pro["user_id"],
-                iso(start),
-                iso(start + timedelta(minutes=pro["session_minutes"])),
-                pro["price_cents"],
-                iso(now + timedelta(minutes=config.HOLD_MINUTES)),
-                iso(now),
-            ),
-        )
+        end = iso(start + timedelta(minutes=minutes))
+        package = usable_package(conn, customer_id, minutes)
+        if package:
+            cursor = conn.execute(
+                "INSERT INTO appointments (customer_id, pro_id, start_utc, end_utc, status, price_cents, package_id, "
+                "created_at) VALUES (?, ?, ?, ?, 'confirmed', 0, ?, ?)",
+                (customer_id, pro["user_id"], iso(start), end, package["id"], iso(now)),
+            )
+        else:
+            held_until = iso(now + timedelta(minutes=config.HOLD_MINUTES))
+            cursor = conn.execute(
+                "INSERT INTO appointments (customer_id, pro_id, start_utc, end_utc, status, price_cents, "
+                "hold_expires_at, created_at) VALUES (?, ?, ?, ?, 'pending_payment', ?, ?, ?)",
+                (customer_id, pro["user_id"], iso(start), end, offered["price_cents"], held_until, iso(now)),
+            )
         return cursor.lastrowid
 
 

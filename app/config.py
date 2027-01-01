@@ -8,8 +8,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Brand (placeholder name: change it here and it changes everywhere)
-APP_NAME = "Open Door"
+# Brand (change the name here and it changes everywhere)
+APP_NAME = "Realign Thinking"
 TAGLINE = "Private online therapy sessions, wherever you are"
 
 # Demo mode shows the demo logins, simulates payments and opens session pages early.
@@ -23,10 +23,14 @@ PORT = int(os.environ.get("PORT", "8000"))
 DB_PATH = BASE_DIR / "data" / "app.db"
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE") == "1"  # must be on once the site is served over HTTPS
 LOGIN_DAYS = 14
+# The practice's contact address, shown to signed-in clients on the consent form.
+# It comes from the web host so that it is not published with the code.
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "")
 
 # Money
 CURRENCY = "USD"
 CURRENCY_SYMBOL = "$"
+PACKAGE_MINUTES = 50  # packages are sold for sessions of this length
 
 # Booking rules
 BOOKING_DAYS_AHEAD = 14
