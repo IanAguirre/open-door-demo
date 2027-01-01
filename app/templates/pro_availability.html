@@ -3,7 +3,7 @@
 {% block head %}<script src="/static/calendar.js" defer></script>{% endblock %}
 {% block content %}
 <h1>Your calendar</h1>
-<p class="muted">Mark the half-hours you are open for sessions on each date, in your own time zone ({{ pro.timezone }}). Press and drag to mark or clear several at once. Clients are offered times only inside the hours you mark, converted to their own time zone. Nothing repeats by itself: each week is marked separately.</p>
+<p class="muted">Mark the hours you are open for sessions on each date, in your own time zone ({{ pro.timezone }}). Each hour you mark is one session: it starts on the hour, so a 50-minute session leaves you 10 minutes before the next. Press and drag to mark or clear several at once. Clients see these times converted to their own time zone. Nothing repeats by itself: each week is marked separately.</p>
 
 <div class="week-nav">
   {% if previous %}<a class="btn btn-quiet btn-small" href="/pro/availability?week={{ previous }}">← Earlier week</a>{% else %}<span></span>{% endif %}
@@ -25,7 +25,7 @@
       <tbody>
         {% for minute in grid %}
         <tr>
-          <th class="hour" scope="row">{% if minute % 60 == 0 %}{{ '%02d:00' | format(minute // 60) }}{% endif %}</th>
+          <th class="hour" scope="row">{{ '%02d:%02d' | format(minute // 60, minute % 60) }}</th>
           {% for day in days %}
           <td><label class="cell"><input type="checkbox" name="slot" value="{{ day }}T{{ minute }}" aria-label="{{ day.strftime('%A') }} {{ day.day }} {{ day.strftime('%B') }}, {{ '%02d:%02d' | format(minute // 60, minute % 60) }}" {{ 'checked' if (day.isoformat(), minute) in open_cells }} {{ 'disabled' if day < today }}><span></span></label></td>
           {% endfor %}
