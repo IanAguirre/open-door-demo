@@ -7,12 +7,23 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-from app import db, payments, scheduling, security, timeutil
+from app import consent, db, payments, scheduling, security, timeutil
 from app.main import create_app
 from app.timeutil import UTC, iso
 from app.web import money
 
 MEETING = "https://meet.example.org/my-room"
+SIGNED = {
+    "full_name": "Ana Test",
+    "date_of_birth": "1990-05-17",
+    "email": "ana@test.org",
+    "phone": "+965 5550 0100",
+    "session_address": "12 Example Street, Kuwait City",
+    "emergency_contact": "Sam Test, brother, +965 5550 0101",
+    "nearest_hospital": "Example Hospital",
+    "signing_as": "client",
+    "signature": "Ana Test",
+}
 
 
 class Client:
@@ -97,12 +108,21 @@ class AppTestCase(unittest.TestCase):
         )
         return cursor.lastrowid
 
-    def add_therapist(self, zone="UTC", minutes=60, meeting_url=MEETING, hours=None):
-        """The site's therapist, charging 50.00, open every day all day unless hours are given."""
+    def add_client(self, email):
+        """A client who has already signed the consent form."""
+        user_id = self.add_user(email, "customer")
+        consent.sign(self.conn, user_id, SIGNED)
+        return user_id
+
+    def add_therapist(self, zone="UTC", prices=None, packages=None, meeting_url=MEETING, hours=None):
+        """The site's therapist, offering 60-minute sessions at 50.00, open every day all day, unless told otherwise."""
         pro_id = self.add_user("pro@test.org", "pro", zone)
-        self.conn.execute(
-            "INSERT INTO professionals (user_id, price_cents, session_minutes, meeting_url) VALUES (?, 5000, ?, ?)",
-            (pro_id, minutes, meeting_url),
+        self.conn.execute("INSERT INTO professionals (user_id, meeting_url) VALUES (?, ?)", (pro_id, meeting_url))
+        self.conn.executemany(
+            "INSERT INTO session_types (minutes, price_cents) VALUES (?, ?)", (prices or {60: 5000}).items()
+        )
+        self.conn.executemany(
+            "INSERT INTO package_types (sessions, price_cents) VALUES (?, ?)", (packages or {}).items()
         )
         rows = hours if hours is not None else [(day, 0, 24 * 60) for day in range(7)]
         self.conn.executemany(
@@ -118,12 +138,16 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(response.status, 303)
         return client
 
-    def book_and_pay(self, client, hours_ahead=30):
-        """Book the first open time at least this far ahead; returns the appointment id."""
+    def book(self, client, minutes=60, hours_ahead=30):
+        """Ask for the first open time at least this far ahead; returns the response."""
         cutoff = timeutil.now() + timedelta(hours=hours_ahead)
         pro = scheduling.therapist(self.conn)
-        start = next(slot for slot in scheduling.available_slots(self.conn, pro) if slot >= cutoff)
-        response = client.post("/book", {"start": iso(start)})
+        start = next(slot for slot in scheduling.available_slots(self.conn, pro, minutes) if slot >= cutoff)
+        return client.post("/book", {"start": iso(start), "minutes": str(minutes)})
+
+    def book_and_pay(self, client, minutes=60, hours_ahead=30):
+        """Book and pay for a single session; returns the appointment id."""
+        response = self.book(client, minutes, hours_ahead)
         self.assertEqual(response.status, 303)
         self.assertIn("/checkout/", response.location)
         appt_id = int(response.location.rsplit("/", 1)[1])
@@ -132,6 +156,10 @@ class AppTestCase(unittest.TestCase):
 
     def appointment(self, appt_id):
         return scheduling.get_appointment(self.conn, appt_id)
+
+    def appointments(self):
+        rows = self.conn.execute("SELECT id FROM appointments ORDER BY id").fetchall()
+        return [self.appointment(row["id"]) for row in rows]
 
     def move_to(self, appt_id, start):
         self.conn.execute(
@@ -146,14 +174,14 @@ class SchedulingTests(AppTestCase):
         pro = self.add_therapist(zone="Africa/Johannesburg", hours=[(0, 9 * 60, 11 * 60)])
         sunday = datetime(2026, 1, 4, tzinfo=UTC)
         self.assertEqual(
-            [iso(slot) for slot in scheduling.available_slots(self.conn, pro, sunday)],
+            [iso(slot) for slot in scheduling.available_slots(self.conn, pro, 60, sunday)],
             ["2026-01-05T07:00:00Z", "2026-01-05T08:00:00Z", "2026-01-12T07:00:00Z", "2026-01-12T08:00:00Z"],
         )
 
     def test_times_skipped_by_a_clock_change_are_not_offered(self):
         # In Madrid on 29 March 2026 the clock jumps from 02:00 to 03:00.
-        pro = self.add_therapist(zone="Europe/Madrid", minutes=30, hours=[(6, 2 * 60, 4 * 60)])
-        slots = scheduling.available_slots(self.conn, pro, datetime(2026, 3, 27, tzinfo=UTC))
+        pro = self.add_therapist(zone="Europe/Madrid", hours=[(6, 2 * 60, 4 * 60)])
+        slots = scheduling.available_slots(self.conn, pro, 30, datetime(2026, 3, 27, tzinfo=UTC))
         on_the_day = [iso(slot) for slot in slots if slot.date() == datetime(2026, 3, 29).date()]
         self.assertEqual(on_the_day, ["2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z"])
 
@@ -161,27 +189,40 @@ class SchedulingTests(AppTestCase):
         pro = self.add_therapist()
         first, second = self.add_user("a@test.org", "customer"), self.add_user("b@test.org", "customer")
         now = datetime(2026, 1, 4, 12, tzinfo=UTC)
-        slot = scheduling.available_slots(self.conn, pro, now)[0]
+        slot = scheduling.available_slots(self.conn, pro, 60, now)[0]
         self.assertEqual(slot, now + timedelta(hours=2))
-        scheduling.book_slot(self.conn, first, iso(slot), now)
-        self.assertNotIn(slot, scheduling.available_slots(self.conn, pro, now))
+        scheduling.book_slot(self.conn, first, 60, iso(slot), now)
+        self.assertNotIn(slot, scheduling.available_slots(self.conn, pro, 60, now))
         with self.assertRaises(scheduling.BookingError):
-            scheduling.book_slot(self.conn, second, iso(slot), now)
+            scheduling.book_slot(self.conn, second, 60, iso(slot), now)
         with self.assertRaises(scheduling.BookingError):
-            scheduling.book_slot(self.conn, second, iso(now + timedelta(hours=1)), now)
+            scheduling.book_slot(self.conn, second, 60, iso(now + timedelta(hours=1)), now)
 
     def test_an_unpaid_hold_expires_and_frees_the_time(self):
         pro = self.add_therapist()
         customer = self.add_user("a@test.org", "customer")
         now = datetime(2026, 1, 4, 12, tzinfo=UTC)
-        slot = scheduling.available_slots(self.conn, pro, now)[5]
-        appt_id = scheduling.book_slot(self.conn, customer, iso(slot), now)
+        slot = scheduling.available_slots(self.conn, pro, 60, now)[5]
+        appt_id = scheduling.book_slot(self.conn, customer, 60, iso(slot), now)
         later = now + timedelta(minutes=11)
         scheduling.settle(self.conn, later)
         self.assertEqual(self.appointment(appt_id)["status"], "cancelled")
-        self.assertIn(slot, scheduling.available_slots(self.conn, pro, later))
+        self.assertIn(slot, scheduling.available_slots(self.conn, pro, 60, later))
         with self.assertRaises(payments.PaymentError):
             payments.pay(self.conn, self.appointment(appt_id), later)
+
+    def test_each_session_length_has_its_own_price_and_other_lengths_are_refused(self):
+        pro = self.add_therapist(prices={25: 12700, 50: 24700})
+        customer = self.add_user("a@test.org", "customer")
+        now = datetime(2026, 1, 4, 12, tzinfo=UTC)
+        # 14:10 is the first time that is at least two hours away and starts both a 25- and a 50-minute session.
+        start = datetime(2026, 1, 4, 14, 10, tzinfo=UTC)
+        self.assertIn(start, scheduling.available_slots(self.conn, pro, 50, now))
+        appt = self.appointment(scheduling.book_slot(self.conn, customer, 25, iso(start), now))
+        self.assertEqual((appt["price_cents"], appt["end_utc"]), (12700, iso(start + timedelta(minutes=25))))
+        self.assertNotIn(start, scheduling.available_slots(self.conn, pro, 50, now))
+        with self.assertRaises(scheduling.BookingError):
+            scheduling.book_slot(self.conn, customer, 40, iso(now + timedelta(hours=5)), now)
 
 
 class WebTests(AppTestCase):
@@ -191,13 +232,29 @@ class WebTests(AppTestCase):
         response = client.post("/login", {"email": "x@test.org", "password": "secret-pass"}, csrf=False)
         self.assertEqual(response.status, 403)
 
-    def test_sign_up_book_pay_then_cancel_for_a_refund(self):
-        pro = self.add_therapist()
+    def test_a_new_client_must_sign_the_consent_form_before_booking(self):
+        self.add_therapist()
         client = Client(self.app)
         self.assertIn('name="start"', client.get("/").text)
         signup = {"name": "Ana", "email": "ana@test.org", "password": "long-enough"}
         self.assertEqual(client.post("/register", signup).status, 303)
 
+        self.assertTrue(self.book(client).location.startswith("/consent"))
+        unsigned = {**SIGNED, "signature": ""}
+        self.assertEqual(client.post("/consent", unsigned).status, 400)
+        self.assertTrue(self.book(client).location.startswith("/consent"))
+        self.assertEqual(self.appointments(), [])
+
+        self.assertEqual(client.post("/consent", {**SIGNED, "next": "/?minutes=60"}).location, "/?minutes=60")
+        page = client.get("/consent").text
+        self.assertIn("Signed by Ana Test", page)
+        self.assertIn("60 minutes at $50.00 per session", page)
+        self.book_and_pay(client)
+
+    def test_book_pay_then_cancel_for_a_refund(self):
+        pro = self.add_therapist()
+        self.add_client("ana@test.org")
+        client = self.login("ana@test.org")
         appt_id = self.book_and_pay(client)
         appt = self.appointment(appt_id)
         self.assertEqual((appt["status"], appt["payment_status"], appt["price_cents"]), ("confirmed", "paid", 5000))
@@ -206,11 +263,11 @@ class WebTests(AppTestCase):
         self.assertEqual(client.post(f"/appointments/{appt_id}/cancel").status, 303)
         appt = self.appointment(appt_id)
         self.assertEqual((appt["status"], appt["payment_status"]), ("cancelled", "refunded"))
-        self.assertIn(timeutil.parse(appt["start_utc"]), scheduling.available_slots(self.conn, pro))
+        self.assertIn(timeutil.parse(appt["start_utc"]), scheduling.available_slots(self.conn, pro, 60))
 
     def test_a_client_cannot_cancel_close_to_the_start_but_the_therapist_can(self):
         self.add_therapist()
-        self.add_user("ana@test.org", "customer")
+        self.add_client("ana@test.org")
         client, therapist = self.login("ana@test.org"), self.login("pro@test.org")
         appt_id = self.book_and_pay(client, hours_ahead=3)
         client.post(f"/appointments/{appt_id}/cancel")
@@ -219,21 +276,54 @@ class WebTests(AppTestCase):
         appt = self.appointment(appt_id)
         self.assertEqual((appt["status"], appt["payment_status"]), ("cancelled", "refunded"))
 
+    def test_package_sessions_are_booked_without_paying_until_the_package_is_used_up(self):
+        self.add_therapist(prices={25: 12700, 50: 24700}, packages={3: 69300})
+        self.add_client("ana@test.org")
+        client, therapist = self.login("ana@test.org"), self.login("pro@test.org")
+        ana = self.conn.execute("SELECT id FROM users WHERE email = 'ana@test.org'").fetchone()["id"]
+        self.assertEqual(client.get("/packages/6").status, 404)
+        self.assertEqual(client.post("/packages/3/pay").status, 303)
+        self.assertEqual(scheduling.sessions_left(self.conn, ana), 3)
+
+        self.assertEqual(self.book(client, 50).location, "/appointments")
+        first = self.appointments()[0]
+        self.assertEqual((first["status"], first["payment_status"], first["price_cents"]), ("confirmed", "package", 0))
+        self.assertIn("/checkout/", self.book(client, 25, hours_ahead=40).location)
+        self.assertEqual(scheduling.sessions_left(self.conn, ana), 2)
+
+        # Cancelled in time, the session goes back; cancelled by nobody, it is used.
+        client.post(f"/appointments/{first['id']}/cancel")
+        self.assertEqual(scheduling.sessions_left(self.conn, ana), 3)
+        for hours_ahead in (50, 60, 70):
+            self.assertEqual(self.book(client, 50, hours_ahead).location, "/appointments")
+        self.assertEqual(scheduling.sessions_left(self.conn, ana), 0)
+        self.assertIn("/checkout/", self.book(client, 50, hours_ahead=80).location)
+
+        self.assertEqual(payments.income(self.conn)["packages"], 69300)
+        self.assertIn("Package session", therapist.get("/pro").text)
+        self.assertIn(money(69300), therapist.get("/pro/income").text)
+
     def test_pages_are_limited_to_the_right_kind_of_account(self):
         self.add_therapist()
-        self.add_user("ana@test.org", "customer")
+        ana = self.add_client("ana@test.org")
+        self.add_client("eve@test.org")
         self.assertEqual(Client(self.app).get("/pro").status, 303)
         self.assertEqual(self.login("ana@test.org").get("/pro").status, 403)
         therapist = self.login("pro@test.org")
         self.assertEqual(therapist.get("/appointments").status, 403)
-        start = iso(timeutil.now().replace(minute=0, second=0) + timedelta(hours=30))
-        therapist.post("/book", {"start": start})
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM appointments").fetchone()[0], 0)
+        self.assertEqual(self.book(therapist).status, 303)
+        self.assertEqual(self.appointments(), [])
+
+        # A client's safety details are for the therapist only.
+        details = therapist.get(f"/pro/clients/{ana}/consent")
+        self.assertIn("Sam Test, brother, +965 5550 0101", details.text)
+        self.assertNotIn("Update my details", details.text)
+        self.assertEqual(self.login("eve@test.org").get(f"/pro/clients/{ana}/consent").status, 403)
 
     def test_the_session_page_gives_only_the_two_people_the_video_link_and_chat(self):
         self.add_therapist()
-        self.add_user("ana@test.org", "customer")
-        self.add_user("eve@test.org", "customer")
+        self.add_client("ana@test.org")
+        self.add_client("eve@test.org")
         client, therapist, outsider = self.login("ana@test.org"), self.login("pro@test.org"), self.login("eve@test.org")
         appt_id = self.book_and_pay(client)
         self.move_to(appt_id, timeutil.now() - timedelta(minutes=5))
@@ -254,29 +344,35 @@ class WebTests(AppTestCase):
         self.assertEqual(json.loads(client.get(room + "/events?after=0").text)["events"], [])
         self.assertIn("Hello &lt;b&gt;there&lt;/b&gt;", therapist.get(room).text)
 
-    def test_the_video_link_must_be_a_full_https_address(self):
+    def test_the_profile_refuses_bad_prices_and_video_links(self):
         self.add_therapist(meeting_url="")
         therapist = self.login("pro@test.org")
-        profile = {"name": "Dr Test", "price": "75.50", "session_minutes": "50", "timezone": "Africa/Johannesburg"}
+        profile = {"name": "Dr Test", "price_50": "247", "timezone": "Africa/Johannesburg"}
         for bad in ("zoom.us/j/123", "http://zoom.us/j/123", "javascript:alert(1)"):
             self.assertEqual(therapist.post("/pro/profile", {**profile, "meeting_url": bad}).status, 400)
-        self.assertEqual(scheduling.therapist(self.conn)["meeting_url"], "")
-        self.assertEqual(therapist.post("/pro/profile", {**profile, "meeting_url": "https://zoom.us/j/123"}).status, 303)
+        self.assertEqual(therapist.post("/pro/profile", {**profile, "price_50": "free"}).status, 400)
+        self.assertEqual(therapist.post("/pro/profile", {**profile, "price_50": "", "package_3": "693"}).status, 400)
         saved = scheduling.therapist(self.conn)
-        self.assertEqual((saved["meeting_url"], saved["price_cents"]), ("https://zoom.us/j/123", 7550))
+        self.assertEqual((saved["meeting_url"], saved["name"]), ("", "pro"))
+
+        good = {**profile, "price_25": "127.50", "package_3": "693", "meeting_url": "https://zoom.us/j/123"}
+        self.assertEqual(therapist.post("/pro/profile", good).status, 303)
+        self.assertEqual(scheduling.therapist(self.conn)["meeting_url"], "https://zoom.us/j/123")
+        self.assertEqual([tuple(row) for row in scheduling.session_types(self.conn)], [(25, 12750), (50, 24700)])
+        self.assertEqual([tuple(row) for row in scheduling.package_types(self.conn)], [(3, 69300)])
 
     def test_income_follows_sessions_from_paid_to_finished_or_refunded(self):
         self.add_therapist()
-        self.add_user("ana@test.org", "customer")
+        self.add_client("ana@test.org")
         client, therapist = self.login("ana@test.org"), self.login("pro@test.org")
         finished, refunded = self.book_and_pay(client), self.book_and_pay(client, hours_ahead=40)
-        self.assertEqual(payments.income(self.conn), {"received": 0, "upcoming": 10000, "refunded": 0})
+        self.assertEqual(payments.income(self.conn), {"received": 0, "upcoming": 10000, "refunded": 0, "packages": 0})
 
         self.move_to(finished, timeutil.now() - timedelta(days=1))
         therapist.post(f"/appointments/{refunded}/cancel")
         self.assertIn(money(5000), therapist.get("/pro/income").text)
         self.assertEqual(self.appointment(finished)["status"], "completed")
-        self.assertEqual(payments.income(self.conn), {"received": 5000, "upcoming": 0, "refunded": 5000})
+        self.assertEqual(payments.income(self.conn), {"received": 5000, "upcoming": 0, "refunded": 5000, "packages": 0})
 
 
 if __name__ == "__main__":
