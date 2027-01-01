@@ -1,20 +1,13 @@
-"""Pages anyone can see, plus signing up and logging in."""
+"""The public page, plus signing up and logging in."""
 import re
 import sqlite3
 from urllib.parse import quote
 
-from .. import config, db, scheduling, security, timeutil
-from ..web import HTTPError, set_cookie, split_list
+from .. import config, scheduling, security, timeutil
+from ..web import set_cookie
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-HOME_FOR_ROLE = {"customer": "/appointments", "pro": "/pro", "admin": "/admin"}
-
-
-def _approved(conn):
-    return conn.execute(
-        "SELECT p.*, u.name FROM professionals p JOIN users u ON u.id = p.user_id "
-        "WHERE p.status = 'approved' ORDER BY u.name"
-    ).fetchall()
+HOME_FOR_ROLE = {"customer": "/appointments", "pro": "/pro"}
 
 
 def _safe_next(url):
@@ -24,49 +17,22 @@ def _safe_next(url):
     return "/dashboard"
 
 
-def _log_in(req, user_id, url, flash=None):
+def _log_in(req, user_id, url):
     token = security.start_login(req.db, user_id)
-    response = req.redirect(url, flash=flash)
+    response = req.redirect(url)
     set_cookie(response, "sid", token, config.LOGIN_DAYS * 86400)
     return response
 
 
 def home(req):
-    return req.render("home.html", pros=_approved(req.db)[:3])
-
-
-def professionals(req):
-    pros = _approved(req.db)
-    language = req.query.get("language", "")
-    specialty = req.query.get("specialty", "")
-    languages = sorted({item for pro in pros for item in split_list(pro["languages"])})
-    specialties = sorted({item for pro in pros for item in split_list(pro["specialties"])})
-    if language:
-        pros = [pro for pro in pros if language in split_list(pro["languages"])]
-    if specialty:
-        pros = [pro for pro in pros if specialty in split_list(pro["specialties"])]
-    return req.render(
-        "professionals.html",
-        pros=pros,
-        languages=languages,
-        specialties=specialties,
-        language=language,
-        specialty=specialty,
-    )
-
-
-def professional(req):
-    pro = scheduling.get_pro(req.db, req.params["pro_id"])
-    may_preview = req.user and (req.user["role"] == "admin" or req.user["id"] == req.params["pro_id"])
-    if not pro or (pro["status"] != "approved" and not may_preview):
-        raise HTTPError(404, "We could not find that professional.")
+    """The therapist's profile and the times a client can book, in the visitor's time zone."""
+    pro = scheduling.therapist(req.db)
     days = {}
-    if pro["status"] == "approved":
-        for start in scheduling.available_slots(req.db, pro):
-            local = start.astimezone(req.tz)
-            label = f"{local:%A} {local.day} {local:%B}"
-            days.setdefault(label, []).append((timeutil.iso(start), f"{local:%H:%M}"))
-    return req.render("professional.html", pro=pro, days=days)
+    for start in scheduling.available_slots(req.db, pro) if pro else []:
+        local = start.astimezone(req.tz)
+        label = f"{local:%A} {local.day} {local:%B}"
+        days.setdefault(label, []).append((timeutil.iso(start), f"{local:%H:%M}"))
+    return req.render("home.html", pro=pro, days=days)
 
 
 def login_form(req):
@@ -93,15 +59,14 @@ def login(req):
 def register_form(req):
     if req.user:
         return req.redirect("/dashboard")
-    role = "pro" if req.query.get("role") == "pro" else "customer"
-    return req.render("register.html", role=role, next=req.query.get("next", ""))
+    return req.render("register.html", next=req.query.get("next", ""))
 
 
 def register(req):
+    """Create a client account. The therapist's own account is not created here."""
     name = req.form.get("name", "")
     email = req.form.get("email", "").lower()
     password = req.form.get("password", "")
-    role = req.form.get("role", "")
     error = None
     if not 1 <= len(name) <= 80:
         error = "Please enter your name."
@@ -109,31 +74,18 @@ def register(req):
         error = "Please enter a valid email address."
     elif len(password) < 8:
         error = "Please choose a password of at least 8 characters."
-    elif role not in ("customer", "pro"):
-        error = "Please choose the kind of account you need."
     if not error:
         try:
-            with db.transaction(req.db):
-                cursor = req.db.execute(
-                    "INSERT INTO users (email, password_hash, name, role, timezone, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (email, security.hash_password(password), name, role, req.tzname, timeutil.iso(timeutil.now())),
-                )
-                if role == "pro":
-                    req.db.execute("INSERT INTO professionals (user_id) VALUES (?)", (cursor.lastrowid,))
+            cursor = req.db.execute(
+                "INSERT INTO users (email, password_hash, name, role, timezone, created_at) "
+                "VALUES (?, ?, ?, 'customer', ?, ?)",
+                (email, security.hash_password(password), name, req.tzname, timeutil.iso(timeutil.now())),
+            )
         except sqlite3.IntegrityError:
             error = "An account with this email already exists. Please log in instead."
     if error:
-        return req.render(
-            "register.html", status=400, error=error, name=name, email=email, role=role, next=req.form.get("next", "")
-        )
-    if role == "pro":
-        return _log_in(
-            req,
-            cursor.lastrowid,
-            "/pro/profile",
-            flash="Welcome. Complete your profile and working hours; an administrator will then review it.",
-        )
-    return _log_in(req, cursor.lastrowid, _safe_next(req.form.get("next", "") or "/professionals"))
+        return req.render("register.html", status=400, error=error, name=name, email=email, next=req.form.get("next", ""))
+    return _log_in(req, cursor.lastrowid, _safe_next(req.form.get("next", "") or "/"))
 
 
 def logout(req):

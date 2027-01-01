@@ -3,7 +3,7 @@ from .. import payments, scheduling, timeutil
 from ..web import HTTPError
 from .public import login_link
 
-CANCEL_ROLE = {"customer": "customer", "pro": "professional", "admin": "admin"}
+CANCELLED_BY = {"customer": "customer", "pro": "therapist"}
 
 
 def _own_appointment(req):
@@ -14,15 +14,14 @@ def _own_appointment(req):
 
 
 def book(req):
-    pro_page = f"/professionals/{req.params['pro_id']}"
     if not req.user:
-        return req.redirect(login_link(pro_page), flash="Please log in or sign up to book a session.")
+        return req.redirect(login_link("/"), flash="Please log in or sign up to book a session.")
     if req.user["role"] != "customer":
-        return req.redirect(pro_page, flash="Only customer accounts can book sessions.")
+        return req.redirect("/", flash="Only client accounts can book sessions.")
     try:
-        appt_id = scheduling.book_slot(req.db, req.user["id"], req.params["pro_id"], req.form.get("start", ""))
+        appt_id = scheduling.book_slot(req.db, req.user["id"], req.form.get("start", ""))
     except scheduling.BookingError as error:
-        return req.redirect(pro_page, flash=str(error))
+        return req.redirect("/", flash=str(error))
     return req.redirect(f"/checkout/{appt_id}")
 
 
@@ -30,7 +29,7 @@ def checkout(req):
     appt = _own_appointment(req)
     if appt["status"] != "pending_payment":
         return req.redirect("/appointments")
-    return req.render("checkout.html", appt=appt, pro=scheduling.get_pro(req.db, appt["pro_id"]))
+    return req.render("checkout.html", appt=appt, pro=scheduling.therapist(req.db))
 
 
 def pay(req):
@@ -38,7 +37,7 @@ def pay(req):
     try:
         payments.pay(req.db, appt)
     except payments.PaymentError as error:
-        return req.redirect(f"/professionals/{appt['pro_id']}", flash=str(error))
+        return req.redirect("/", flash=str(error))
     return req.redirect("/appointments", flash="Payment received. Your session is confirmed.")
 
 
@@ -58,11 +57,10 @@ def appointments(req):
 
 def cancel(req):
     appt = scheduling.get_appointment(req.db, req.params["appt_id"])
-    role = req.user["role"]
-    if not appt or (role != "admin" and req.user["id"] not in (appt["customer_id"], appt["pro_id"])):
+    if not appt or req.user["id"] not in (appt["customer_id"], appt["pro_id"]):
         raise HTTPError(404, "We could not find that appointment.")
     try:
-        refunded = payments.cancel(req.db, appt, CANCEL_ROLE[role])
+        refunded = payments.cancel(req.db, appt, CANCELLED_BY[req.user["role"]])
     except payments.PaymentError as error:
         return req.redirect("/dashboard", flash=str(error))
     message = "The appointment was cancelled."
