@@ -31,8 +31,19 @@ class DemoProvider:
 provider = DemoProvider()
 
 
+def amount(cents):
+    """A price as plain digits, with cents only when it has any: 127 or 127.50."""
+    return f"{cents / 100:.{2 if cents % 100 else 0}f}"
+
+
 def money(cents):
-    return f"{config.CURRENCY_SYMBOL}{cents / 100:,.2f}"
+    """A price for showing to people, with cents only when it has any: $1,231 or $127.50."""
+    return f"{config.CURRENCY_SYMBOL}{cents / 100:,.{2 if cents % 100 else 0}f}"
+
+
+def per_session(package):
+    """What one session of a package costs, in cents, rounded to the nearest whole unit of currency."""
+    return round(package["price_cents"] / package["sessions"] / 100) * 100
 
 
 def pay(conn, appt, now=None):

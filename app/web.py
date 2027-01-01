@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import config, consent, db, scheduling, security, seed, timeutil
-from .payments import money
+from .payments import amount, money, per_session
 
 MAX_BODY = 64 * 1024
 CONTENT_POLICY = (
@@ -41,7 +41,7 @@ def initials(name):
 templates = jinja2.Environment(
     loader=jinja2.FileSystemLoader(str(config.BASE_DIR / "app" / "templates")), autoescape=True
 )
-templates.filters.update(money=money, tags=split_list, initials=initials)
+templates.filters.update(money=money, amount=amount, per_session=per_session, tags=split_list, initials=initials)
 templates.globals.update(
     config=config,
     status_labels=STATUS_LABELS,
