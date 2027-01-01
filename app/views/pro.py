@@ -1,13 +1,23 @@
-"""The therapist's side: appointments, clients' consent forms, profile, prices, hours and income."""
+"""The therapist's side: appointments, clients' consent forms, profile, prices, hours, video and income."""
+import hmac
+import logging
+import secrets
+from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from .. import config, consent, db, payments, scheduling, timeutil
-from ..web import HTTPError, split_list
+from starlette.responses import RedirectResponse
+
+from .. import config, consent, db, google_meet, payments, scheduling, timeutil
+from ..web import HTTPError, set_cookie, split_list
+
+log = logging.getLogger(__name__)
+HALF_HOUR = 30
+# The half-hours shown on the calendar, as minutes after midnight.
+GRID = range(config.CALENDAR_FIRST_HOUR * 60, config.CALENDAR_LAST_HOUR * 60, HALF_HOUR)
 
 SESSION_LENGTHS = (25, 30, 45, 50, 60, 90)
 PACKAGE_SIZES = (3, 6, 12)
-WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def _clean_list(text):
@@ -16,15 +26,6 @@ def _clean_list(text):
         if item[:40] not in items:
             items.append(item[:40])
     return ", ".join(items[:8])
-
-
-def _minutes(text):
-    try:
-        hours, minutes = text.split(":")
-        hours, minutes = int(hours), int(minutes)
-    except ValueError:
-        return None
-    return hours * 60 + minutes if 0 <= hours < 24 and 0 <= minutes < 60 else None
 
 
 def _is_meeting_link(url):
@@ -56,11 +57,14 @@ def dashboard(req):
     paid = [a for a in scheduling.appointments_for(req.db, "pro_id", pro["user_id"]) if a["payment_status"]]
     upcoming = [a for a in paid if a["status"] == "confirmed" or scheduling.room_open(a, now)]
     current = {a["id"] for a in upcoming}
-    has_hours = req.db.execute("SELECT 1 FROM availability WHERE pro_id = ?", (pro["user_id"],)).fetchone()
+    today = now.date()
+    has_hours = scheduling.open_hours(req.db, today, today + timedelta(days=config.BOOKING_DAYS_AHEAD))
+    has_video = bool(pro["meeting_url"]) or (google_meet.configured() and google_meet.saved_approval(req.db))
     return req.render(
         "pro_dashboard.html",
         pro=pro,
         has_hours=bool(has_hours),
+        has_video=bool(has_video),
         totals=payments.income(req.db),
         upcoming=upcoming,
         past=[a for a in reversed(paid) if a["id"] not in current],
@@ -96,6 +100,8 @@ def profile_form(req, error=None, status=200):
         sizes=PACKAGE_SIZES,
         package_prices={row["sessions"]: row["price_cents"] for row in scheduling.package_types(req.db)},
         timezones=timeutil.TIMEZONES,
+        google_configured=google_meet.configured(),
+        google_connected=bool(google_meet.saved_approval(req.db)),
     )
 
 
@@ -143,43 +149,107 @@ def save_profile(req):
     return req.redirect("/pro/profile", flash="Your profile was saved.")
 
 
+def _week(pro, asked):
+    """The Monday of the week to show, today's date for the therapist, and the first and last Mondays allowed."""
+    today = timeutil.now().astimezone(timeutil.zone(pro["timezone"])).date()
+    first = today - timedelta(days=today.weekday())
+    last = first + timedelta(weeks=config.CALENDAR_WEEKS_AHEAD)
+    try:
+        monday = date.fromisoformat(asked)
+        monday -= timedelta(days=monday.weekday())
+    except ValueError:
+        monday = first
+    return min(max(monday, first), last), today, first, last
+
+
+def _stretches(ticked, days):
+    """Join the ticked half-hours of these dates (sent as "2027-01-05T540") into unbroken stretches."""
+    cells = set()
+    for value in ticked:
+        day, _, minute = value.partition("T")
+        if day in days and minute.isdigit() and int(minute) in GRID:
+            cells.add((day, int(minute)))
+    stretches = []
+    for day, minute in sorted(cells):
+        if stretches and stretches[-1][0] == day and stretches[-1][2] == minute:
+            stretches[-1] = (day, stretches[-1][1], minute + HALF_HOUR)
+        else:
+            stretches.append((day, minute, minute + HALF_HOUR))
+    return stretches
+
+
 def availability_form(req):
+    """The therapist's calendar for one week: she ticks the half-hours she is open on each date."""
     pro = scheduling.therapist(req.db)
-    hours = {
-        row["weekday"]: (row["start_min"], row["end_min"])
-        for row in req.db.execute("SELECT * FROM availability WHERE pro_id = ?", (pro["user_id"],))
+    monday, today, first, last = _week(pro, req.query.get("week", ""))
+    days = [monday + timedelta(days=n) for n in range(7)]
+    open_cells = {
+        (row["day"], minute)
+        for row in scheduling.open_hours(req.db, days[0], days[-1])
+        for minute in range(row["start_min"], row["end_min"], HALF_HOUR)
     }
-    days = []
-    for number, label in enumerate(WEEKDAYS):
-        start, end = hours.get(number, (9 * 60, 17 * 60))
-        days.append(
-            {
-                "number": number,
-                "label": label,
-                "on": number in hours,
-                "start": f"{start // 60:02d}:{start % 60:02d}",
-                "end": f"{end // 60:02d}:{end % 60:02d}",
-            }
-        )
-    return req.render("pro_availability.html", pro=pro, days=days)
+    return req.render(
+        "pro_availability.html",
+        pro=pro,
+        days=days,
+        grid=GRID,
+        open_cells=open_cells,
+        today=today,
+        monday=monday,
+        previous=monday - timedelta(weeks=1) if monday > first else None,
+        following=monday + timedelta(weeks=1) if monday < last else None,
+    )
 
 
 def save_availability(req):
-    rows = []
-    for number, label in enumerate(WEEKDAYS):
-        if not req.form.get(f"on_{number}"):
-            continue
-        start = _minutes(req.form.get(f"start_{number}", ""))
-        end = _minutes(req.form.get(f"end_{number}", ""))
-        if start is None or end is None or end <= start:
-            return req.redirect(
-                "/pro/availability", flash=f"Check the hours for {label}: the end time must be after the start time."
-            )
-        rows.append((req.user["id"], number, start, end))
-    with db.transaction(req.db):
-        req.db.execute("DELETE FROM availability WHERE pro_id = ?", (req.user["id"],))
-        req.db.executemany("INSERT INTO availability (pro_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)", rows)
-    return req.redirect("/pro/availability", flash="Your working hours were saved.")
+    pro = scheduling.therapist(req.db)
+    monday = _week(pro, req.form.get("week", ""))[0]
+    days = [(monday + timedelta(days=n)).isoformat() for n in range(7)]
+    if req.form.get("action") == "copy":
+        week_before = scheduling.open_hours(req.db, monday - timedelta(days=7), monday - timedelta(days=1))
+        stretches = [
+            ((date.fromisoformat(row["day"]) + timedelta(days=7)).isoformat(), row["start_min"], row["end_min"])
+            for row in week_before
+        ]
+        message = "The hours of the week before were copied into this week."
+    else:
+        stretches = _stretches(req.fields.get("slot", []), days)
+        message = "Your hours for this week were saved."
+    scheduling.set_open_hours(req.db, days, stretches)
+    return req.redirect(f"/pro/availability?week={monday.isoformat()}", flash=message)
+
+
+def google_connect(req):
+    """Send the therapist to Google to approve this site creating Meet meetings for her."""
+    if not google_meet.configured():
+        raise HTTPError(404, "Google Meet has not been set up for this site yet.")
+    state = secrets.token_urlsafe(24)
+    response = RedirectResponse(google_meet.approval_url(state), status_code=303)
+    set_cookie(response, "google_state", state, 600)
+    return response
+
+
+def google_callback(req):
+    """Where Google sends her back. The state value proves the answer belongs to the request she started."""
+    expected = req.cookies.get("google_state", "")
+    returned = req.query.get("state", "")
+    code = req.query.get("code", "")
+    if not (expected and code and hmac.compare_digest(returned.encode(), expected.encode())):
+        return req.redirect("/pro/profile", flash="Google Meet was not connected. Please try again.")
+    try:
+        approval = google_meet.exchange_code(code)
+    except google_meet.GoogleError as error:
+        log.warning("Google Meet could not be connected: %s", error)
+        return req.redirect("/pro/profile", flash="Google did not complete the connection. Please try again.")
+    google_meet.save_approval(req.db, approval)
+    response = req.redirect("/pro/profile", flash="Google Meet is connected. Each session will get its own meeting.")
+    response.delete_cookie("google_state", path="/")
+    return response
+
+
+def google_disconnect(req):
+    google_meet.forget_approval(req.db)
+    return req.redirect("/pro/profile", flash="Google Meet is disconnected. Sessions will use your fallback link.")
 
 
 def income(req):

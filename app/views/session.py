@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse
 
-from .. import config, scheduling, timeutil
+from .. import config, google_meet, scheduling, timeutil
 from ..web import HTTPError
 
 MAX_CHAT = 2000
@@ -35,7 +35,8 @@ def room(req):
         "SELECT id, sender_id, body, created_at FROM messages WHERE appointment_id = ? ORDER BY id", (appt["id"],)
     ).fetchall()
     is_pro = req.user["id"] == appt["pro_id"]
-    meeting_url = scheduling.therapist(req.db)["meeting_url"]
+    # This session's own Google Meet if one can be made, otherwise the link from the therapist's profile.
+    meeting_url = google_meet.link_for(req.db, appt) or scheduling.therapist(req.db)["meeting_url"]
     return req.render(
         "session.html",
         appt=appt,
