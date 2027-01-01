@@ -1,10 +1,11 @@
-# Open Door
+# Realign Thinking
 
-A small booking site for one therapist. A client sees her profile and open times, books one,
-pays to confirm it, and joins the session by video. It runs in any phone or computer browser;
-there is no app to install.
+A small booking site for one therapist. A client sees her profile, prices and open times, signs
+the consent form, books and pays for a session or a package, and joins the session by video. It
+runs in any phone or computer browser; there is no app to install.
 
-"Open Door" is a placeholder name. Change `APP_NAME` in [app/config.py](app/config.py).
+The name is set by `APP_NAME` in [app/config.py](app/config.py). The GitHub repository and the
+Render address still carry the earlier working name, "open-door-demo".
 
 ## Start it on this PC
 
@@ -23,23 +24,42 @@ Demo logins, both with the password `demo1234`:
 | Client    | `customer@example.com` |
 | Therapist | `pro@example.com`      |
 
-The therapist profile comes from her published university profile. The price, working hours and
-the sample client are placeholders; they are set in [app/seed.py](app/seed.py). To start again
+The therapist profile comes from her published university profile and the prices from her rates
+sheet. Her working hours are a placeholder and the sample client is fictional; all of these are
+set in [app/seed.py](app/seed.py). To start again
 with fresh sample data, stop the site and delete the `data` folder.
 
 ## What it does
 
 **Clients**
-- See the therapist's profile and her open times, shown in the client's own time zone.
-- Pick a time and pay to confirm it. The time is held for 10 minutes while they pay.
+- See the therapist's profile, her prices and her open times, shown in the client's own time zone.
+- Sign the online therapy consent form once, before their first booking. They can reopen it to
+  update their details, which signs it again.
+- Choose a session length (25 or 50 minutes), pick a time and pay to confirm it. The time is
+  held for 10 minutes while they pay.
+- Or buy a package of 3, 6 or 12 fifty-minute sessions, then book those sessions without paying
+  each time. Packages do not expire.
 - Open the session page to join the video call and to chat with the therapist.
-- Cancel for a refund up to 24 hours before the start.
+- Cancel up to 24 hours before the start: a single session is refunded, a package session goes
+  back into the package. After that the client cannot cancel, which is the 100% late fee.
 
 **The therapist**
-- Edits her profile, price, session length, time zone and video meeting link.
+- Edits her profile, the price of each session length and package, her time zone and video link.
 - Sets weekly working hours. Open times are worked out from these.
 - Sees upcoming and past appointments, opens session pages, cancels and refunds.
-- Sees income: received for past sessions, paid for upcoming ones, and refunded.
+- Opens each client's signed consent form, with their emergency contact and safety details.
+- Sees income: single sessions, packages sold with sessions still to use, and refunds.
+
+## The consent form
+
+The wording is in [app/templates/consent.html](app/templates/consent.html), taken from the
+practice's own form. Two parts were filled in for the site: the fees clause lists the current
+prices, and one sentence was added saying that a late-cancelled package session counts as used.
+Each signed form keeps the fees wording it was signed with.
+
+If the wording changes, give `VERSION` in [app/consent.py](app/consent.py) a new value; every
+client is then asked to sign again before their next booking. Refunds of unused package sessions
+are arranged by the therapist outside the site.
 
 ## How video works
 
@@ -63,7 +83,8 @@ and a link kept by a former client is of no use on its own.
 2. In Render, press **New**, then **Blueprint**, and choose the repository. If Render cannot see
    it, make the repository public and paste its address instead.
 3. Render asks for `DEMO_PASSWORD` (the password for the two demo logins, kept off the login
-   page) and `MEETING_URL` (the therapist's video meeting link; may be left empty).
+   page), `MEETING_URL` (the therapist's video meeting link) and `CONTACT_EMAIL` (the practice's
+   address shown on the consent form). The last two may be left empty.
 4. Press **Deploy Blueprint**. Render shows the address, ending in `.onrender.com`.
 
 To publish a later version, upload the changed files to GitHub, then press **Manual Deploy** on
@@ -87,7 +108,8 @@ This is a working demo, not a finished service.
 - **The therapist's account comes from the sample data.** A real launch needs a proper way to
   create it and to reset passwords.
 - **No emails.** There are no confirmation or reminder emails.
-- **Chat messages are stored as plain text** in the database file.
+- **Consent forms and chat messages are stored as plain text** in the database file. The consent
+  form holds personal and safety details, so on the demo only made-up details should be entered.
 - **Privacy and professional rules.** Therapy involves health information. Before real clients
   use it, it has to meet the privacy law and professional rules that apply to the therapist and
   to her clients' countries.
@@ -96,8 +118,8 @@ This is a working demo, not a finished service.
 
 ## Settings
 
-Everything adjustable is in [app/config.py](app/config.py): name, currency, how far ahead people
-can book, the cancellation window, and the hold time.
+Everything adjustable is in [app/config.py](app/config.py): name, currency, the session length
+packages are for, how far ahead people can book, the cancellation window, and the hold time.
 
 ## For developers
 
@@ -109,7 +131,9 @@ can book, the cancellation window, and the hold time.
 | [app/main.py](app/main.py) | List of pages and who may open each |
 | [app/web.py](app/web.py) | Logins, form protection, templates, time zones |
 | [app/scheduling.py](app/scheduling.py) | Open times, bookings, appointment status |
-| [app/payments.py](app/payments.py) | Payment, refund and income |
+| [app/payments.py](app/payments.py) | Payment, packages, refund and income |
+| [app/consent.py](app/consent.py) | The consent form's fields, checks and signed copies |
 | [app/views/](app/views) | The public page, the client's and therapist's pages, the session page |
+| [app/templates/consent.html](app/templates/consent.html) | The wording of the consent form |
 | [app/static/session.js](app/static/session.js) | Chat on the session page |
 | [app/seed.py](app/seed.py) | Starting data |

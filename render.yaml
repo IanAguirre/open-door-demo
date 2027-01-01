@@ -20,3 +20,6 @@ services:
       # The link to the therapist's video meeting room. Sample data is rebuilt with it after each restart.
       - key: MEETING_URL
         sync: false
+      # The practice's contact email, shown to signed-in clients on the consent form.
+      - key: CONTACT_EMAIL
+        sync: false
