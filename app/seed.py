@@ -26,7 +26,7 @@ THERAPIST = {
     "Sessions are held in English, by video.",
 }
 # Minutes: price in cents, and sessions in a package: price in cents.
-SESSION_PRICES = {25: 12700, 50: 24700}
+SESSION_PRICES = {50: 24700}
 PACKAGE_PRICES = {3: 69300, 6: 123100, 12: 231200}
 
 SAMPLE_CLIENT_CONSENT = {

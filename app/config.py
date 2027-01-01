@@ -52,7 +52,9 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 # this is only the starting value for a new site.
 MEETING_URL = os.environ.get("MEETING_URL", "")
 
-# The therapist's calendar shows these hours of the day, in half-hour steps.
+# The therapist's calendar shows these hours of the day, in blocks of this many minutes.
+# Each block she marks open holds one session, which starts at the start of the block.
 CALENDAR_FIRST_HOUR = 6
 CALENDAR_LAST_HOUR = 22
+CALENDAR_BLOCK_MINUTES = 60
 CALENDAR_WEEKS_AHEAD = 8

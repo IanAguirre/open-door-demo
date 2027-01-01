@@ -101,7 +101,10 @@ def set_open_hours(conn, days, stretches):
 
 
 def available_slots(conn, pro, minutes, now=None):
-    """Start times (UTC) a client can book for a session of this length, inside the hours marked open."""
+    """Start times (UTC) a client can book for a session of this length, inside the hours marked open.
+
+    Sessions start at the start of a calendar block, so a shorter session leaves a break before the next.
+    """
     now = now or utcnow()
     tz = zone(pro["timezone"])
     length = timedelta(minutes=minutes)
@@ -117,14 +120,15 @@ def available_slots(conn, pro, minutes, now=None):
     ]
     first_day = now.astimezone(tz).date()
     last_day = first_day + timedelta(days=config.BOOKING_DAYS_AHEAD + 1)
+    block = config.CALENDAR_BLOCK_MINUTES
     slots = []
     for row in open_hours(conn, first_day, last_day):
         day = date.fromisoformat(row["day"])
-        minute = row["start_min"]
+        minute = -(-row["start_min"] // block) * block  # the first block that starts inside this stretch
         while minute + minutes <= row["end_min"]:
             wall = datetime(day.year, day.month, day.day, minute // 60, minute % 60)
             start = wall.replace(tzinfo=tz).astimezone(UTC)
-            minute += minutes
+            minute += block
             # On the day clocks go forward some wall-clock times do not exist; skip them.
             if start.astimezone(tz).replace(tzinfo=None) != wall:
                 continue
