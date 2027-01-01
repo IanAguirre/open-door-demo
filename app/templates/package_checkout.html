@@ -7,7 +7,7 @@
     <dl class="summary">
       <dt>Therapist</dt><dd>{{ pro.name }}{% if pro.title %}, {{ pro.title }}{% endif %}</dd>
       <dt>Package</dt><dd>{{ offer.sessions }} sessions of {{ config.PACKAGE_MINUTES }} minutes</dd>
-      <dt>Per session</dt><dd>{{ (offer.price_cents // offer.sessions) | money }}</dd>
+      <dt>Per session</dt><dd>About {{ offer | per_session | money }}</dd>
       <dt>Total</dt><dd><strong>{{ offer.price_cents | money }}</strong> {{ config.CURRENCY }}</dd>
     </dl>
   </div>

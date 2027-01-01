@@ -20,7 +20,7 @@
     <p class="muted">Give a price for each session length you offer. Leave the others empty.</p>
     <div class="row">
       {% for m in lengths %}
-      <label>{{ m }} minutes <input name="price_{{ m }}" inputmode="decimal" value="{{ '%.2f' | format(prices[m] / 100) if m in prices }}"></label>
+      <label>{{ m }} minutes <input name="price_{{ m }}" inputmode="decimal" value="{{ prices[m] | amount if m in prices }}"></label>
       {% endfor %}
     </div>
 
@@ -28,7 +28,7 @@
     <p class="muted">Packages of prepaid {{ config.PACKAGE_MINUTES }}-minute sessions. Give the price of the whole package, or leave it empty to not offer that one.</p>
     <div class="row">
       {% for n in sizes %}
-      <label>{{ n }} sessions <input name="package_{{ n }}" inputmode="decimal" value="{{ '%.2f' | format(package_prices[n] / 100) if n in package_prices }}"></label>
+      <label>{{ n }} sessions <input name="package_{{ n }}" inputmode="decimal" value="{{ package_prices[n] | amount if n in package_prices }}"></label>
       {% endfor %}
     </div>
 
