@@ -3,21 +3,18 @@
 {% block content %}
 <section class="narrow wide">
   <h1>Your profile</h1>
-  <p class="muted">This is what customers see. Status: <strong>{{ pro.status }}</strong>.
-    {% if pro.status == 'approved' %}<a href="/professionals/{{ pro.user_id }}">View public page</a>{% else %}<a href="/professionals/{{ pro.user_id }}">Preview</a>{% endif %}</p>
+  <p class="muted">This is what clients see on the <a href="/">public page</a>.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/pro/profile" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Name <input name="name" value="{{ pro.name }}" maxlength="80" required></label>
     <label>Professional title <input name="title" value="{{ pro.title }}" maxlength="80" placeholder="e.g. Clinical psychologist"></label>
-    <label>About you <textarea name="bio" rows="5" maxlength="1500">{{ pro.bio }}</textarea></label>
-    <label>Languages <input name="languages" value="{{ pro.languages }}" placeholder="e.g. Spanish, English">
+    <label>About you <textarea name="bio" rows="6" maxlength="1500">{{ pro.bio }}</textarea></label>
+    <label>Languages <input name="languages" value="{{ pro.languages }}" placeholder="e.g. English">
       <small>Separate with commas.</small></label>
-    <label>Specialties <input name="specialties" value="{{ pro.specialties }}" placeholder="e.g. Anxiety, Stress">
+    <label>Specialties <input name="specialties" value="{{ pro.specialties }}" placeholder="e.g. Anxiety, Trauma">
       <small>Separate with commas.</small></label>
     <label>Country <input name="country" value="{{ pro.country }}" maxlength="60"></label>
-    <label>License or registration number <input name="license_no" value="{{ pro.license_no }}" maxlength="60">
-      <small>Only the administrator sees this, to review your profile.</small></label>
     <div class="row">
       <label>Price per session ({{ config.CURRENCY }})
         <input name="price" inputmode="decimal" value="{{ '%.2f' | format(pro.price_cents / 100) }}" required></label>
@@ -31,6 +28,8 @@
         {% for zone in timezones %}<option {{ 'selected' if zone == pro.timezone }}>{{ zone }}</option>{% endfor %}
       </select>
       <small>Your working hours are set in this time zone.</small></label>
+    <label>Video meeting link <input type="url" name="meeting_url" value="{{ pro.meeting_url }}" maxlength="300" placeholder="https://">
+      <small>The link to your own room on your video meeting service. Only clients with a paid session see it, on their session page. Use the service's waiting room so you let each client in yourself.</small></label>
     <button class="btn">Save profile</button>
   </form>
 </section>

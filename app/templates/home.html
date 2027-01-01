@@ -2,30 +2,44 @@
 {% block content %}
 <section class="hero">
   <h1>{{ config.TAGLINE }}</h1>
-  <p>Book a private video session with a reviewed professional, pay online, and meet from any phone or computer. There is nothing to install.</p>
-  <p class="hero-actions">
-    <a class="btn btn-large" href="/professionals">Find a professional</a>
-    <a class="btn btn-large btn-quiet" href="/register?role=pro">I am a professional</a>
-  </p>
+  <p>Choose a time, pay online to confirm it, and meet by video from any phone or computer.</p>
 </section>
 
-<section>
-  <h2>How it works</h2>
-  <ol class="steps">
-    <li><strong>Choose</strong> a professional by language and specialty.</li>
-    <li><strong>Pick a time</strong> that suits you, shown in your own time zone.</li>
-    <li><strong>Pay</strong> to confirm the appointment.</li>
-    <li><strong>Meet</strong> by private video or chat, right here in your browser.</li>
-  </ol>
-</section>
-
-{% if pros %}
-<section>
-  <h2>Meet some of our professionals</h2>
-  <div class="grid">
-    {% for pro in pros %}{% include "_pro_card.html" %}{% endfor %}
+{% if not pro %}
+<p class="notice">Bookings are not open yet. Please check back soon.</p>
+{% else %}
+<section class="card profile">
+  <div class="pro-head">
+    <span class="avatar avatar-large" aria-hidden="true">{{ pro.name | initials }}</span>
+    <div>
+      <h2>{{ pro.name }}</h2>
+      <p class="muted">{{ pro.title }}{% if pro.country %} · {{ pro.country }}{% endif %}</p>
+    </div>
   </div>
-  <p><a href="/professionals">See everyone</a></p>
+  <p class="tags">
+    {% for item in pro.languages | tags %}<span class="tag tag-language">{{ item }}</span>{% endfor %}
+    {% for item in pro.specialties | tags %}<span class="tag">{{ item }}</span>{% endfor %}
+  </p>
+  <p class="bio">{{ pro.bio }}</p>
+  <p><strong>{{ pro.price_cents | money }}</strong> per {{ pro.session_minutes }}-minute video session.</p>
+</section>
+
+<section id="times">
+  <h2>Choose a time</h2>
+  <p class="muted">Times are shown in your time zone ({{ tzname }}). Choosing a time takes you to payment; the time is held for {{ config.HOLD_MINUTES }} minutes.</p>
+  {% if days %}
+  <form method="post" action="/book">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for label, slots in days.items() %}
+    <h3 class="day">{{ label }}</h3>
+    <div class="slots">
+      {% for value, text in slots %}<button class="slot" name="start" value="{{ value }}">{{ text }}</button>{% endfor %}
+    </div>
+    {% endfor %}
+  </form>
+  {% else %}
+  <p class="muted">No times are open in the next {{ config.BOOKING_DAYS_AHEAD }} days.</p>
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

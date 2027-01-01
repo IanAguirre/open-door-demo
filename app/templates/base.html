@@ -14,21 +14,17 @@
     <a class="brand" href="/">{{ config.APP_NAME }}</a>
     <nav class="nav" aria-label="Main">
       {% if not user %}
-        <a href="/professionals">Find a professional</a>
         <a href="/login">Log in</a>
         <a class="btn btn-small" href="/register">Sign up</a>
       {% else %}
         {% if user.role == 'customer' %}
-          <a href="/professionals">Find a professional</a>
+          <a href="/">Book a session</a>
           <a href="/appointments">My sessions</a>
-        {% elif user.role == 'pro' %}
+        {% else %}
           <a href="/pro">Appointments</a>
           <a href="/pro/availability">Hours</a>
           <a href="/pro/profile">Profile</a>
-          <a href="/pro/earnings">Earnings</a>
-        {% else %}
-          <a href="/admin">Admin</a>
-          <a href="/professionals">Site</a>
+          <a href="/pro/income">Income</a>
         {% endif %}
         <form method="post" action="/logout" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -43,7 +39,7 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="container footer">
-  {% if config.DEMO_MODE %}<p>Demo mode: payments are simulated and no card is charged. The people shown are fictional.</p>{% endif %}
+  {% if config.DEMO_MODE %}<p>Demo mode: payments are simulated and no card is charged. Prices and hours are examples.</p>{% endif %}
   <p>{{ config.APP_NAME }} · Times are shown in your time zone ({{ tzname }}).</p>
 </footer>
 </body>

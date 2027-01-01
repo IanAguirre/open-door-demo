@@ -4,7 +4,7 @@
 <h1>My sessions</h1>
 <h2>Upcoming</h2>
 {% with items = upcoming, viewer = 'customer', empty = 'You have no upcoming sessions.' %}{% include "_appointments.html" %}{% endwith %}
-<p><a class="btn btn-quiet" href="/professionals">Book a session</a></p>
+<p><a class="btn btn-quiet" href="/">Book a session</a></p>
 <h2>Past</h2>
 {% with items = past, viewer = 'customer', empty = 'Nothing here yet.' %}{% include "_appointments.html" %}{% endwith %}
 {% endblock %}

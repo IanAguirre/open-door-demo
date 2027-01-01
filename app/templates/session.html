@@ -4,24 +4,27 @@
 {% block content %}
 <h1 class="room-title">Session with {{ other_name }}</h1>
 <p class="muted">{{ dt(appt.start_utc) }} – {{ tm(appt.end_utc) }}</p>
-<section id="room" class="room" data-events="/session/{{ appt.id }}/events" data-csrf="{{ csrf }}" data-last="{{ last_id }}" data-offerer="{{ '1' if is_pro else '0' }}" data-ice="{{ ice }}" data-other="{{ other_name }}">
-  <div class="stage">
-    <video id="remote" autoplay playsinline></video>
-    <video id="local" autoplay playsinline muted></video>
-    <p id="call-status" class="call-status" role="status">Starting your camera…</p>
-    <div class="controls">
-      <button type="button" id="mic" class="btn btn-light" disabled>Mute</button>
-      <button type="button" id="cam" class="btn btn-light" disabled>Camera off</button>
-      <a class="btn btn-danger" href="/dashboard">Leave</a>
-    </div>
+<section class="room">
+  <div class="card video-link">
+    <h2>Video call</h2>
+    {% if meeting_url %}
+    <p>The session takes place in {{ 'your' if is_pro else 'the therapist\'s' }} video meeting room on <strong>{{ meeting_host }}</strong>.</p>
+    <p><a class="btn btn-large" href="{{ meeting_url }}" target="_blank" rel="noopener noreferrer">Join video call</a></p>
+    <p class="muted">It opens in a new tab or in the meeting app. {% if not is_pro %}You may wait a moment until the therapist lets you in.{% endif %}</p>
+    {% elif is_pro %}
+    <p class="notice">You have not added your video meeting link yet. <a href="/pro/profile">Add it to your profile</a>, then come back to this page.</p>
+    {% else %}
+    <p class="notice">The video link is not available yet. Your therapist will send it to you in the chat on this page.</p>
+    {% endif %}
   </div>
-  <aside class="chat">
+  <aside id="chat" class="chat" data-events="/session/{{ appt.id }}/events" data-csrf="{{ csrf }}" data-last="{{ last_id }}">
     <h2>Chat</h2>
     <div id="messages" class="messages" aria-live="polite">
       {% for m in chat %}
       <p class="msg {{ 'mine' if m.sender_id == user.id else 'theirs' }}"><span>{{ m.body }}</span><time>{{ tm(m.created_at) }}</time></p>
       {% endfor %}
     </div>
+    <p id="chat-problem" class="error" role="alert" hidden></p>
     <form id="chat-form" class="chat-form">
       <input id="chat-text" maxlength="2000" autocomplete="off" placeholder="Write a message" aria-label="Message">
       <button class="btn">Send</button>
