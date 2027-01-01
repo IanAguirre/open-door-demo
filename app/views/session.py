@@ -46,6 +46,7 @@ def room(req):
         other_name=appt["customer_name"] if is_pro else appt["pro_name"],
         meeting_url=meeting_url,
         meeting_host=urlsplit(meeting_url).hostname,
+        google_ready=google_meet.configured(),
     )
 
 

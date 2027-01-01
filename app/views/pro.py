@@ -65,6 +65,7 @@ def dashboard(req):
         pro=pro,
         has_hours=bool(has_hours),
         has_video=bool(has_video),
+        google_ready=google_meet.configured(),
         totals=payments.income(req.db),
         upcoming=upcoming,
         past=[a for a in reversed(paid) if a["id"] not in current],
