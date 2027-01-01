@@ -1,16 +1,14 @@
 """The public page, plus signing up and logging in."""
-import re
 import sqlite3
 from urllib.parse import quote
 
-from .. import config, scheduling, security, timeutil
+from .. import config, consent, scheduling, security, timeutil
 from ..web import set_cookie
 
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HOME_FOR_ROLE = {"customer": "/appointments", "pro": "/pro"}
 
 
-def _safe_next(url):
+def safe_next(url):
     """Only follow links back into this site after logging in."""
     if url.startswith("/") and not url.startswith("//") and "\\" not in url:
         return url
@@ -25,14 +23,32 @@ def _log_in(req, user_id, url):
 
 
 def home(req):
-    """The therapist's profile and the times a client can book, in the visitor's time zone."""
+    """The therapist's profile and prices, and the times a client can book, in the visitor's time zone."""
     pro = scheduling.therapist(req.db)
+    types = scheduling.session_types(req.db)
+    offered = [row["minutes"] for row in types]
+    try:
+        minutes = int(req.query.get("minutes", ""))
+    except ValueError:
+        minutes = 0
+    if minutes not in offered:
+        minutes = max(offered, default=0)
     days = {}
-    for start in scheduling.available_slots(req.db, pro) if pro else []:
+    for start in scheduling.available_slots(req.db, pro, minutes) if pro and minutes else []:
         local = start.astimezone(req.tz)
         label = f"{local:%A} {local.day} {local:%B}"
         days.setdefault(label, []).append((timeutil.iso(start), f"{local:%H:%M}"))
-    return req.render("home.html", pro=pro, days=days)
+    is_client = bool(req.user) and req.user["role"] == "customer"
+    return req.render(
+        "home.html",
+        pro=pro,
+        types=types,
+        minutes=minutes,
+        days=days,
+        packages=scheduling.package_types(req.db),
+        sessions_left=scheduling.sessions_left(req.db, req.user["id"]) if is_client else 0,
+        needs_consent=is_client and not consent.in_force(consent.newest(req.db, req.user["id"])),
+    )
 
 
 def login_form(req):
@@ -53,7 +69,7 @@ def login(req):
             email=email,
             next=req.form.get("next", ""),
         )
-    return _log_in(req, user["id"], _safe_next(req.form.get("next", "")))
+    return _log_in(req, user["id"], safe_next(req.form.get("next", "")))
 
 
 def register_form(req):
@@ -70,7 +86,7 @@ def register(req):
     error = None
     if not 1 <= len(name) <= 80:
         error = "Please enter your name."
-    elif not EMAIL.match(email) or len(email) > 200:
+    elif not security.EMAIL.match(email) or len(email) > 200:
         error = "Please enter a valid email address."
     elif len(password) < 8:
         error = "Please choose a password of at least 8 characters."
@@ -85,7 +101,7 @@ def register(req):
             error = "An account with this email already exists. Please log in instead."
     if error:
         return req.render("register.html", status=400, error=error, name=name, email=email, next=req.form.get("next", ""))
-    return _log_in(req, cursor.lastrowid, _safe_next(req.form.get("next", "") or "/"))
+    return _log_in(req, cursor.lastrowid, safe_next(req.form.get("next", "") or "/"))
 
 
 def logout(req):

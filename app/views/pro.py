@@ -1,11 +1,12 @@
-"""The therapist's side: appointments, profile, weekly hours and income."""
+"""The therapist's side: appointments, clients' consent forms, profile, prices, hours and income."""
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from .. import db, payments, scheduling, timeutil
-from ..web import split_list
+from .. import config, consent, db, payments, scheduling, timeutil
+from ..web import HTTPError, split_list
 
-SESSION_LENGTHS = (30, 45, 50, 60, 90)
+SESSION_LENGTHS = (25, 30, 45, 50, 60, 90)
+PACKAGE_SIZES = (3, 6, 12)
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -31,6 +32,23 @@ def _is_meeting_link(url):
     return parts.scheme == "https" and bool(parts.netloc) and len(url) <= 300 and not any(c.isspace() for c in url)
 
 
+def _prices(form, prefix, choices):
+    """The prices typed for these choices, in cents, leaving out boxes left empty."""
+    prices = {}
+    for choice in choices:
+        text = form.get(f"{prefix}_{choice}", "")
+        if not text:
+            continue
+        try:
+            cents = int((Decimal(text) * 100).to_integral_value())
+        except ArithmeticError:
+            raise ValueError(text) from None
+        if not 100 <= cents <= 10_000_000:
+            raise ValueError(text)
+        prices[choice] = cents
+    return prices
+
+
 def dashboard(req):
     pro = scheduling.therapist(req.db)
     now = timeutil.now()
@@ -51,6 +69,22 @@ def dashboard(req):
     )
 
 
+def client_consent(req):
+    """A client's signed consent form, with their safety details."""
+    signed = consent.newest(req.db, req.params["user_id"])
+    if not signed:
+        raise HTTPError(404, "This client has not signed a consent form.")
+    return req.render(
+        "consent.html",
+        for_therapist=True,
+        editing=False,
+        signed=signed,
+        values=signed,
+        fees=signed["fees"],
+        pro=scheduling.therapist(req.db),
+    )
+
+
 def profile_form(req, error=None, status=200):
     return req.render(
         "pro_profile.html",
@@ -58,6 +92,9 @@ def profile_form(req, error=None, status=200):
         pro=scheduling.therapist(req.db),
         error=error,
         lengths=SESSION_LENGTHS,
+        prices={row["minutes"]: row["price_cents"] for row in scheduling.session_types(req.db)},
+        sizes=PACKAGE_SIZES,
+        package_prices={row["sessions"]: row["price_cents"] for row in scheduling.package_types(req.db)},
         timezones=timeutil.TIMEZONES,
     )
 
@@ -68,16 +105,18 @@ def save_profile(req):
     zone = form.get("timezone", "")
     meeting_url = form.get("meeting_url", "")
     try:
-        price_cents = int((Decimal(form.get("price", "")) * 100).to_integral_value())
-        minutes = int(form.get("session_minutes", ""))
-    except (ArithmeticError, ValueError):
-        price_cents, minutes = 0, 0
+        prices = _prices(form, "price", SESSION_LENGTHS)
+        package_prices = _prices(form, "package", PACKAGE_SIZES)
+    except ValueError:
+        return profile_form(req, "Please enter prices as numbers between 1 and 100,000.", 400)
     if not 1 <= len(name) <= 80:
         return profile_form(req, "Please enter your name.", 400)
-    if not 100 <= price_cents <= 1_000_000:
-        return profile_form(req, "Please enter a price per session between 1 and 10,000.", 400)
-    if minutes not in SESSION_LENGTHS:
-        return profile_form(req, "Please choose a session length from the list.", 400)
+    if not prices:
+        return profile_form(req, "Please give a price for at least one session length.", 400)
+    if package_prices and config.PACKAGE_MINUTES not in prices:
+        return profile_form(
+            req, f"Packages are for {config.PACKAGE_MINUTES}-minute sessions, so that length needs a price too.", 400
+        )
     if not timeutil.is_zone(zone):
         return profile_form(req, "Please choose your time zone from the list.", 400)
     if meeting_url and not _is_meeting_link(meeting_url):
@@ -86,19 +125,21 @@ def save_profile(req):
         req.db.execute("UPDATE users SET name = ?, timezone = ? WHERE id = ?", (name, zone, req.user["id"]))
         req.db.execute(
             "UPDATE professionals SET title = ?, bio = ?, specialties = ?, languages = ?, country = ?, "
-            "price_cents = ?, session_minutes = ?, meeting_url = ? WHERE user_id = ?",
+            "meeting_url = ? WHERE user_id = ?",
             (
                 form.get("title", "")[:80],
                 form.get("bio", "")[:1500],
                 _clean_list(form.get("specialties", "")),
                 _clean_list(form.get("languages", "")),
                 form.get("country", "")[:60],
-                price_cents,
-                minutes,
                 meeting_url,
                 req.user["id"],
             ),
         )
+        req.db.execute("DELETE FROM session_types")
+        req.db.executemany("INSERT INTO session_types (minutes, price_cents) VALUES (?, ?)", prices.items())
+        req.db.execute("DELETE FROM package_types")
+        req.db.executemany("INSERT INTO package_types (sessions, price_cents) VALUES (?, ?)", package_prices.items())
     return req.redirect("/pro/profile", flash="Your profile was saved.")
 
 
@@ -147,4 +188,9 @@ def income(req):
         for a in reversed(scheduling.appointments_for(req.db, "pro_id", req.user["id"]))
         if a["status"] == "completed" and a["payment_status"] == "paid"
     ]
-    return req.render("pro_income.html", totals=payments.income(req.db), sessions=sessions)
+    return req.render(
+        "pro_income.html",
+        totals=payments.income(req.db),
+        sessions=sessions,
+        packages=scheduling.all_packages(req.db),
+    )
