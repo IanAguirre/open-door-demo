@@ -35,8 +35,8 @@ with fresh sample data, stop the site and delete the `data` folder.
 - See the therapist's profile, her prices and her open times, shown in the client's own time zone.
 - Sign the online therapy consent form once, before their first booking. They can reopen it to
   update their details, which signs it again.
-- Choose a session length (25 or 50 minutes), pick a time and pay to confirm it. The time is
-  held for 10 minutes while they pay.
+- Pick a time for a 50-minute session and pay to confirm it. The time is held for 10 minutes
+  while they pay.
 - Or buy a package of 3, 6 or 12 fifty-minute sessions, then book those sessions without paying
   each time. Packages do not expire.
 - Open the session page to join the video call and to chat with the therapist.
@@ -44,9 +44,11 @@ with fresh sample data, stop the site and delete the `data` folder.
   back into the package. After that the client cannot cancel, which is the 100% late fee.
 
 **The therapist**
-- Edits her profile, the price of each session length and package, and her time zone.
-- Marks the half-hours she is open on a calendar of real dates, one week at a time. Nothing is
-  open until she marks it, and nothing repeats; a button copies the week before into a week.
+- Edits her profile, her session price and package prices, and her time zone. She can offer
+  another session length later by giving it a price.
+- Marks the hours she is open on a calendar of real dates, one week at a time. Each marked hour
+  is one session starting on the hour, so a 50-minute session leaves a 10-minute break. Nothing
+  is open until she marks it, and nothing repeats; a button copies the week before into a week.
 - Connects her Google account once, so that each session gets its own Google Meet.
 - Sees upcoming and past appointments, opens session pages, cancels and refunds.
 - Opens each client's signed consent form, with their emergency contact and safety details.
