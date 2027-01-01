@@ -1,18 +1,21 @@
 import asyncio
+import io
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http.cookies import SimpleCookie
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from unittest import mock
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from app import consent, db, payments, scheduling, security, timeutil
+from app import config, consent, db, google_meet, payments, scheduling, security, timeutil
 from app.main import create_app
 from app.timeutil import UTC, iso
 from app.web import money
 
 MEETING = "https://meet.example.org/my-room"
+JAN_4_AND_5 = [("2026-01-04", 0, 24 * 60), ("2026-01-05", 0, 24 * 60)]
 SIGNED = {
     "full_name": "Ana Test",
     "date_of_birth": "1990-05-17",
@@ -26,6 +29,10 @@ SIGNED = {
 }
 
 
+def date_of(text):
+    return date.fromisoformat(text)
+
+
 class Client:
     """A minimal browser: sends requests straight to the app and keeps cookies."""
 
@@ -37,7 +44,7 @@ class Client:
         headers, body = [(b"host", b"testserver")], b""
         token = self.cookies.get("csrf", "") if csrf else "wrong"
         if form is not None:
-            body = urlencode({**form, "csrf": token}).encode()
+            body = urlencode({**form, "csrf": token}, doseq=True).encode()
             headers.append((b"content-type", b"application/x-www-form-urlencoded"))
         elif data is not None:
             body = json.dumps(data).encode()
@@ -115,7 +122,7 @@ class AppTestCase(unittest.TestCase):
         return user_id
 
     def add_therapist(self, zone="UTC", prices=None, packages=None, meeting_url=MEETING, hours=None):
-        """The site's therapist, offering 60-minute sessions at 50.00, open every day all day, unless told otherwise."""
+        """The site's therapist, offering 60-minute sessions at 50.00, open all day for the coming weeks, unless told otherwise."""
         pro_id = self.add_user("pro@test.org", "pro", zone)
         self.conn.execute("INSERT INTO professionals (user_id, meeting_url) VALUES (?, ?)", (pro_id, meeting_url))
         self.conn.executemany(
@@ -124,11 +131,10 @@ class AppTestCase(unittest.TestCase):
         self.conn.executemany(
             "INSERT INTO package_types (sessions, price_cents) VALUES (?, ?)", (packages or {}).items()
         )
-        rows = hours if hours is not None else [(day, 0, 24 * 60) for day in range(7)]
-        self.conn.executemany(
-            "INSERT INTO availability (pro_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)",
-            [(pro_id, day, start, end) for day, start, end in rows],
-        )
+        if hours is None:
+            today = timeutil.now().date()
+            hours = [((today + timedelta(days=n)).isoformat(), 0, 24 * 60) for n in range(-1, 21)]
+        scheduling.set_open_hours(self.conn, [], hours)
         return scheduling.therapist(self.conn)
 
     def login(self, email):
@@ -170,23 +176,23 @@ class AppTestCase(unittest.TestCase):
 
 class SchedulingTests(AppTestCase):
     def test_slots_are_built_in_the_therapists_time_zone(self):
-        # Johannesburg is always 2 hours ahead of UTC: Monday 09:00 and 10:00 there are 07:00 and 08:00 UTC.
-        pro = self.add_therapist(zone="Africa/Johannesburg", hours=[(0, 9 * 60, 11 * 60)])
+        # Johannesburg is always 2 hours ahead of UTC: 09:00 and 10:00 there are 07:00 and 08:00 UTC.
+        pro = self.add_therapist(zone="Africa/Johannesburg", hours=[("2026-01-05", 9 * 60, 11 * 60)])
         sunday = datetime(2026, 1, 4, tzinfo=UTC)
         self.assertEqual(
             [iso(slot) for slot in scheduling.available_slots(self.conn, pro, 60, sunday)],
-            ["2026-01-05T07:00:00Z", "2026-01-05T08:00:00Z", "2026-01-12T07:00:00Z", "2026-01-12T08:00:00Z"],
+            ["2026-01-05T07:00:00Z", "2026-01-05T08:00:00Z"],
         )
 
     def test_times_skipped_by_a_clock_change_are_not_offered(self):
         # In Madrid on 29 March 2026 the clock jumps from 02:00 to 03:00.
-        pro = self.add_therapist(zone="Europe/Madrid", hours=[(6, 2 * 60, 4 * 60)])
+        pro = self.add_therapist(zone="Europe/Madrid", hours=[("2026-03-29", 2 * 60, 4 * 60)])
         slots = scheduling.available_slots(self.conn, pro, 30, datetime(2026, 3, 27, tzinfo=UTC))
         on_the_day = [iso(slot) for slot in slots if slot.date() == datetime(2026, 3, 29).date()]
         self.assertEqual(on_the_day, ["2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z"])
 
     def test_a_time_can_only_be_booked_once_and_too_soon_is_refused(self):
-        pro = self.add_therapist()
+        pro = self.add_therapist(hours=JAN_4_AND_5)
         first, second = self.add_user("a@test.org", "customer"), self.add_user("b@test.org", "customer")
         now = datetime(2026, 1, 4, 12, tzinfo=UTC)
         slot = scheduling.available_slots(self.conn, pro, 60, now)[0]
@@ -199,7 +205,7 @@ class SchedulingTests(AppTestCase):
             scheduling.book_slot(self.conn, second, 60, iso(now + timedelta(hours=1)), now)
 
     def test_an_unpaid_hold_expires_and_frees_the_time(self):
-        pro = self.add_therapist()
+        pro = self.add_therapist(hours=JAN_4_AND_5)
         customer = self.add_user("a@test.org", "customer")
         now = datetime(2026, 1, 4, 12, tzinfo=UTC)
         slot = scheduling.available_slots(self.conn, pro, 60, now)[5]
@@ -212,7 +218,7 @@ class SchedulingTests(AppTestCase):
             payments.pay(self.conn, self.appointment(appt_id), later)
 
     def test_each_session_length_has_its_own_price_and_other_lengths_are_refused(self):
-        pro = self.add_therapist(prices={25: 12700, 50: 24700})
+        pro = self.add_therapist(prices={25: 12700, 50: 24700}, hours=JAN_4_AND_5)
         customer = self.add_user("a@test.org", "customer")
         now = datetime(2026, 1, 4, 12, tzinfo=UTC)
         # 14:10 is the first time that is at least two hours away and starts both a 25- and a 50-minute session.
@@ -369,6 +375,61 @@ class WebTests(AppTestCase):
         self.assertEqual(scheduling.therapist(self.conn)["meeting_url"], "https://zoom.us/j/123")
         self.assertEqual([tuple(row) for row in scheduling.session_types(self.conn)], [(25, 12750), (50, 24700)])
         self.assertEqual([tuple(row) for row in scheduling.package_types(self.conn)], [(3, 69300)])
+
+    def test_the_calendar_saves_one_weeks_ticked_half_hours_and_can_copy_the_week_before(self):
+        pro = self.add_therapist(hours=[])
+        therapist = self.login("pro@test.org")
+        today = timeutil.now().date()
+        monday = today + timedelta(days=7 - today.weekday())
+        tuesday, last_month = monday + timedelta(days=1), monday - timedelta(days=30)
+        ticked = [f"{monday}T540", f"{monday}T570", f"{monday}T660", f"{tuesday}T600", f"{last_month}T600", f"{monday}T15"]
+        saved = therapist.post("/pro/availability", {"week": str(monday), "action": "save", "slot": ticked})
+        marked = [(str(monday), 540, 600), (str(monday), 660, 690), (str(tuesday), 600, 630)]
+        far = monday + timedelta(days=13)
+        self.assertEqual([tuple(row) for row in scheduling.open_hours(self.conn, last_month, far)], marked)
+        calendar = therapist.get(saved.location).text
+        self.assertRegex(calendar, rf'value="{monday}T570"[^>]*checked')
+        self.assertNotRegex(calendar, rf'value="{monday}T600"[^>]*checked')
+
+        # Only the 09:00 to 10:00 stretch is long enough for a 60-minute session.
+        offered = [iso(slot) for slot in scheduling.available_slots(self.conn, pro, 60)]
+        self.assertEqual(offered, [f"{monday}T09:00:00Z"])
+
+        therapist.post("/pro/availability", {"week": str(monday + timedelta(days=7)), "action": "copy"})
+        copied = [((date_of(day) + timedelta(days=7)).isoformat(), start, end) for day, start, end in marked]
+        self.assertEqual([tuple(row) for row in scheduling.open_hours(self.conn, last_month, far)], marked + copied)
+
+    def test_google_meet_is_approved_once_and_then_each_session_gets_its_own_meeting(self):
+        self.add_therapist()
+        self.add_client("ana@test.org")
+        client, therapist = self.login("ana@test.org"), self.login("pro@test.org")
+        first, second, third = (self.book_and_pay(client, hours_ahead=hours) for hours in (30, 40, 50))
+        created = []
+
+        def google(request, timeout=None):
+            if request.full_url == google_meet.TOKEN_URL:
+                return io.BytesIO(json.dumps({"access_token": "access-1", "refresh_token": "refresh-1"}).encode())
+            created.append(request.get_header("Authorization"))
+            return io.BytesIO(json.dumps({"meetingUri": f"https://meet.google.com/room-{len(created)}"}).encode())
+
+        registered = mock.patch.multiple(config, GOOGLE_CLIENT_ID="id-1", GOOGLE_CLIENT_SECRET="secret-1")
+        with registered, mock.patch("urllib.request.urlopen", side_effect=google):
+            state = parse_qs(urlsplit(therapist.get("/pro/google/connect").location).query)["state"][0]
+            # An answer that does not carry the value she was sent to Google with is refused.
+            therapist.get("/pro/google/callback?code=abc&state=someone-elses")
+            self.assertIsNone(google_meet.saved_approval(self.conn))
+            therapist.get(f"/pro/google/callback?code=abc&state={state}")
+            self.assertEqual(google_meet.saved_approval(self.conn), "refresh-1")
+
+            self.assertIn('href="https://meet.google.com/room-1"', client.get(f"/session/{first}").text)
+            self.assertIn('href="https://meet.google.com/room-1"', therapist.get(f"/session/{first}").text)
+            self.assertIn('href="https://meet.google.com/room-2"', client.get(f"/session/{second}").text)
+            self.assertEqual(created, ["Bearer access-1", "Bearer access-1"])
+
+        # When Google cannot be reached, the session falls back to the link in her profile.
+        with registered, mock.patch("urllib.request.urlopen", side_effect=OSError("down")):
+            with self.assertLogs("app.google_meet", "WARNING"):
+                self.assertIn(f'href="{MEETING}"', client.get(f"/session/{third}").text)
 
     def test_income_follows_sessions_from_paid_to_finished_or_refunded(self):
         self.add_therapist()
