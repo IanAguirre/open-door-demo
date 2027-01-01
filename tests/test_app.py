@@ -185,11 +185,11 @@ class SchedulingTests(AppTestCase):
         )
 
     def test_times_skipped_by_a_clock_change_are_not_offered(self):
-        # In Madrid on 29 March 2026 the clock jumps from 02:00 to 03:00.
+        # In Madrid on 29 March 2026 the clock jumps from 02:00 to 03:00, so only the 03:00 block exists.
         pro = self.add_therapist(zone="Europe/Madrid", hours=[("2026-03-29", 2 * 60, 4 * 60)])
-        slots = scheduling.available_slots(self.conn, pro, 30, datetime(2026, 3, 27, tzinfo=UTC))
+        slots = scheduling.available_slots(self.conn, pro, 50, datetime(2026, 3, 27, tzinfo=UTC))
         on_the_day = [iso(slot) for slot in slots if slot.date() == datetime(2026, 3, 29).date()]
-        self.assertEqual(on_the_day, ["2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z"])
+        self.assertEqual(on_the_day, ["2026-03-29T01:00:00Z"])
 
     def test_a_time_can_only_be_booked_once_and_too_soon_is_refused(self):
         pro = self.add_therapist(hours=JAN_4_AND_5)
@@ -221,8 +221,8 @@ class SchedulingTests(AppTestCase):
         pro = self.add_therapist(prices={25: 12700, 50: 24700}, hours=JAN_4_AND_5)
         customer = self.add_user("a@test.org", "customer")
         now = datetime(2026, 1, 4, 12, tzinfo=UTC)
-        # 14:10 is the first time that is at least two hours away and starts both a 25- and a 50-minute session.
-        start = datetime(2026, 1, 4, 14, 10, tzinfo=UTC)
+        # 14:00 is the first hour that is at least two hours away; either length can start there.
+        start = datetime(2026, 1, 4, 14, tzinfo=UTC)
         self.assertIn(start, scheduling.available_slots(self.conn, pro, 50, now))
         appt = self.appointment(scheduling.book_slot(self.conn, customer, 25, iso(start), now))
         self.assertEqual((appt["price_cents"], appt["end_utc"]), (12700, iso(start + timedelta(minutes=25))))
@@ -376,24 +376,27 @@ class WebTests(AppTestCase):
         self.assertEqual([tuple(row) for row in scheduling.session_types(self.conn)], [(25, 12750), (50, 24700)])
         self.assertEqual([tuple(row) for row in scheduling.package_types(self.conn)], [(3, 69300)])
 
-    def test_the_calendar_saves_one_weeks_ticked_half_hours_and_can_copy_the_week_before(self):
+    def test_the_calendar_saves_one_weeks_ticked_hours_and_can_copy_the_week_before(self):
         pro = self.add_therapist(hours=[])
         therapist = self.login("pro@test.org")
         today = timeutil.now().date()
         monday = today + timedelta(days=7 - today.weekday())
         tuesday, last_month = monday + timedelta(days=1), monday - timedelta(days=30)
-        ticked = [f"{monday}T540", f"{monday}T570", f"{monday}T660", f"{tuesday}T600", f"{last_month}T600", f"{monday}T15"]
+        # The last three are not accepted: a date outside the week, a half hour, and a time before the calendar starts.
+        ticked = [f"{monday}T540", f"{monday}T600", f"{monday}T720", f"{tuesday}T600"]
+        ticked += [f"{last_month}T600", f"{monday}T690", f"{monday}T60"]
         saved = therapist.post("/pro/availability", {"week": str(monday), "action": "save", "slot": ticked})
-        marked = [(str(monday), 540, 600), (str(monday), 660, 690), (str(tuesday), 600, 630)]
+        marked = [(str(monday), 540, 660), (str(monday), 720, 780), (str(tuesday), 600, 660)]
         far = monday + timedelta(days=13)
         self.assertEqual([tuple(row) for row in scheduling.open_hours(self.conn, last_month, far)], marked)
         calendar = therapist.get(saved.location).text
-        self.assertRegex(calendar, rf'value="{monday}T570"[^>]*checked')
-        self.assertNotRegex(calendar, rf'value="{monday}T600"[^>]*checked')
+        self.assertRegex(calendar, rf'value="{monday}T600"[^>]*checked')
+        self.assertNotRegex(calendar, rf'value="{monday}T660"[^>]*checked')
 
-        # Only the 09:00 to 10:00 stretch is long enough for a 60-minute session.
-        offered = [iso(slot) for slot in scheduling.available_slots(self.conn, pro, 60)]
-        self.assertEqual(offered, [f"{monday}T09:00:00Z"])
+        # Each marked hour is one session starting on the hour, so 50-minute sessions are not run back to back.
+        offered = [iso(slot) for slot in scheduling.available_slots(self.conn, pro, 50)]
+        times = [f"{monday}T09:00:00Z", f"{monday}T10:00:00Z", f"{monday}T12:00:00Z", f"{tuesday}T10:00:00Z"]
+        self.assertEqual(offered, times)
 
         therapist.post("/pro/availability", {"week": str(monday + timedelta(days=7)), "action": "copy"})
         copied = [((date_of(day) + timedelta(days=7)).isoformat(), start, end) for day, start, end in marked]
