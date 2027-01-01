@@ -1,5 +1,5 @@
-// Therapist's calendar: press on a half-hour and drag across others to mark or clear them in one go.
-// Without this script each half-hour is still an ordinary tick box.
+// Therapist's calendar: press on an hour and drag across others to mark or clear them in one go.
+// Without this script each hour is still an ordinary tick box.
 (function () {
   'use strict';
   const calendar = document.querySelector('.calendar');
